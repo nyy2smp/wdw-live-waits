@@ -49,3 +49,14 @@ Some data sources block requests that come straight from a web page. If you see 
 - **Park boundaries:** each park in `PARKS` has a center and a radius `r` in kilometers.
 
 Not affiliated with Disney. Waits are Disney's posted standby times and can change quickly.
+
+## Ride alerts (optional)
+
+`alerts-worker/worker.js` is a small Cloudflare Worker that checks waits every minute and sends push notifications for your alerts, even when the app is closed.
+
+1. In Cloudflare, create a Worker, paste in `alerts-worker/worker.js`, and deploy.
+2. Create a KV namespace and bind it to the Worker with the variable name `ALERTS`.
+3. Add a cron trigger: `* * * * *` (every minute).
+4. Put the Worker's URL in `ALERTS_API` near the top of `index.html`.
+
+The Worker makes its own push keys on first run, so there are no secrets to copy. On iPhone, alerts only work from the Home Screen app (iOS 16.4 or newer).

@@ -77,6 +77,21 @@ h2{font:400 clamp(24px,3.4vw,32px)/1.1 Limelight,serif;margin:0}
 .chip,.sr{display:inline-block;font-size:12px;font-weight:700;border-radius:99px;padding:0 8px;margin-left:6px;white-space:nowrap}
 .chip{background:var(--gold);color:#17110f}.sr{border:1px solid var(--line);font-weight:600}
 .closed{opacity:.55}
+.al{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
+.al .box{border:1px solid var(--line);border-radius:14px;padding:16px;background:var(--card)}
+.al h3{margin:0 0 8px;font-size:17px}
+.al p{margin:0 0 10px}
+.al input,.al select{width:100%;min-height:44px;font:inherit;font-size:16px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);color:var(--ink)}
+.al label{display:block;font-size:14px;color:var(--mute);margin:8px 0 4px}
+.al .go{background:var(--red);color:#fff;font-weight:800;border:0;margin-top:12px}
+.al .ghost{background:transparent;color:var(--ink);border:1px solid var(--line);margin-top:12px}
+.al .btns{display:flex;flex-wrap:wrap;gap:8px}
+.al ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.al li{display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:8px}
+.al li:first-child{border-top:0;padding-top:0}
+.al .msg{font-size:14px;color:var(--mute);min-height:1.5em;margin-top:8px}
+.bell{min-height:36px;font-size:14px;padding:0 12px;background:transparent;color:var(--mute);border:1px solid var(--line);border-radius:99px}
+.tag .acts{display:flex;gap:6px}
 .tr{font-weight:700;white-space:nowrap}.tr.up{color:var(--hi)}.tr.down{color:var(--ok)}.tr.flat{color:var(--mute);font-weight:600}
 .chip.reo{background:var(--ok);color:#fff}
 .dc .tr{font-size:13px}
@@ -151,6 +166,22 @@ h2{font:400 clamp(24px,3.4vw,32px)/1.1 Limelight,serif;margin:0}
 <div class="toast" id="toast" hidden role="status"></div>
 </div></section>
 
+<section class="band" id="alerts" hidden style="padding-top:8px"><div class="wrap">
+<h2>Ride alerts</h2>
+<p class="note" style="margin:4px 0 14px">Get a notification on your phone when a ride's wait drops low enough, or when it comes back from being down, even when this app is closed. You and Ming share one alert list.</p>
+<div class="al">
+<div class="box" id="alPhone"></div>
+<div class="box"><h3>Add an alert</h3>
+<label for="alRide">Ride</label><select id="alRide"></select>
+<label for="alType">Tell us when</label><select id="alType"><option value="under">The wait is at or under…</option><option value="reopen">It reopens after breaking down</option></select>
+<div id="alMinWrap"><label for="alMin">Minutes</label><input id="alMin" type="number" inputmode="numeric" min="5" max="180" step="5" value="30"></div>
+<button class="go" id="alAdd" type="button">Add alert</button>
+<div class="msg" id="alAddMsg" role="status"></div></div>
+<div class="box"><h3>Your alerts</h3><ul id="alList"><li>Loading…</li></ul>
+<h3 style="margin-top:16px">Recently sent</h3><ul id="alLog"><li class="note">Nothing yet.</li></ul></div>
+</div>
+</div></section>
+
 <footer class="band foot"><div class="wrap">
 <p style="margin:0 0 6px">Live waits from <a href="https://themeparks.wiki/">ThemeParks.wiki</a>, refreshed every 5 minutes while this page is open. "Usually" is each ride's all-time average from <a href="https://queue-times.com/">Queue-Times</a>; a ride is flagged when it's at 60% or less of that and at least 15 minutes shorter. Walking times are estimates at an easy stroll.</p>
 <p style="margin:0">Not affiliated with Disney. Waits are posted standby times and can change fast.</p>
@@ -163,7 +194,9 @@ const API = "https://api.themeparks.wiki/v1";
 // If your browser blocks the API directly, put a relay URL here (see README), e.g. "https://my-relay.workers.dev/?url="
 const PROXY = "";
 const REFRESH_MS = 5 * 60 * 1000;
-const APP_VERSION = "2026-11-28T21:05"; // date-time; bump on every change so open copies reload themselves
+// Address of the alert checker on Cloudflare (alerts-worker/worker.js). Leave "" to hide alerts.
+const ALERTS_API = "";
+const APP_VERSION = "2026-11-28T21:30"; // date-time; bump on every change so open copies reload themselves
 
 const PARKS = [
  {key:"hs",name:"Hollywood Studios",match:/hollywood/i,lat:28.3575,lon:-81.5583,r:.75,id:"288747d1-8b4f-4a64-867e-ea7c9b27bad8"},
@@ -476,7 +509,7 @@ function renderList(){
   const wt = typeof x.w === "number" ? `${x.w}<small>min</small>` : esc(label);
   const tag = x.wm != null ? `${x.wm} min walk` : x.t === "m" ? "Character meet" : x.t === "s" ? "Show" : "";
   const sk = isSkip(x);
-  return `<li class="row${shut(x) ? " closed" : ""}${sk ? " skipped" : ""}"><div class="w ${cls(x.w)}">${wt}</div><div><div class="nm">${esc(x.n)}${x.reo ? '<span class="chip reo">Just reopened</span>' : ""}${x.deal ? '<span class="chip">Short today</span>' : ""}${x.sr ? '<span class="sr">Single rider</span>' : ""}</div><div class="ld">${[x.tr && trendHtml(x.tr), x.reo && `Back up ${x.reo} min ago`, x.avg != null && "Usually " + x.avg + " min", x.status === "DOWN" && (downSince(x) ? "Down since " + esc(fmtTime(downSince(x))) : "Temporarily down")].filter(Boolean).join(" · ")}</div></div><div class="tag"><span>${esc(tag)}</span><button type="button" class="skip" data-skip="${esc(x.n)}">${sk ? "Unskip" : "Skip"}</button></div></li>`; }).join("")
+  return `<li class="row${shut(x) ? " closed" : ""}${sk ? " skipped" : ""}"><div class="w ${cls(x.w)}">${wt}</div><div><div class="nm">${esc(x.n)}${x.reo ? '<span class="chip reo">Just reopened</span>' : ""}${x.deal ? '<span class="chip">Short today</span>' : ""}${x.sr ? '<span class="sr">Single rider</span>' : ""}</div><div class="ld">${[x.tr && trendHtml(x.tr), x.reo && `Back up ${x.reo} min ago`, x.avg != null && "Usually " + x.avg + " min", x.status === "DOWN" && (downSince(x) ? "Down since " + esc(fmtTime(downSince(x))) : "Temporarily down")].filter(Boolean).join(" · ")}</div></div><div class="tag"><span>${esc(tag)}</span><span class="acts">${ALERTS_API && x.t === "r" ? `<button type="button" class="bell" data-bell="${esc(x.id)}">Alert</button>` : ""}<button type="button" class="skip" data-skip="${esc(x.n)}">${sk ? "Unskip" : "Skip"}</button></span></div></li>`; }).join("")
   : `<li class="row"><div></div><div>${st.ours && nSkip ? "Everything here is skipped. Tap “Our rides” to see them." : "Nothing to show with this filter."}</div></li>`;
 }
 function renderHours(){
@@ -501,7 +534,7 @@ function renderHours(){
 function renderErr(){
  $("#errbox").innerHTML = st.failed ? `<div class="err"><b>Couldn't load live waits.</b> Check your signal and tap Refresh. If this never works, your browser may be blocking the data source; the README explains the 5-minute relay fix.</div>` : "";
 }
-function render(){ renderHead(); renderDeals(); renderTabs(); renderList(); renderHours(); renderErr(); drawFig(); }
+function render(){ renderHead(); renderDeals(); renderTabs(); renderList(); renderHours(); renderErr(); drawFig(); if (typeof renderAlerts === "function" && ALERTS_API) renderAlerts(); }
 
 // ---------- events ----------
 $("#spot").value = st.mode;
@@ -522,6 +555,88 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && Da
 const ro = new ResizeObserver(drawFig); ro.observe($("#figbox"));
 const pollTimer = setInterval(() => { if (!document.hidden) refresh(); }, REFRESH_MS);
 const ageTimer = setInterval(renderHead, 30000);
+
+// ---------- ride alerts ----------
+const al = { list:[], phones:[], log:[], sub:null };
+const api = async (path, body) => { const r = await fetch(ALERTS_API + path, body ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)} : {cache:"no-store"}); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "HTTP " + r.status); return d; };
+const keyBytes = s => Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/") + "===".slice((s.length+3)%4)), c => c.charCodeAt(0));
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const pushOK = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+let swReg = null;
+async function loadAlerts(){
+ if (!ALERTS_API) return;
+ try { const d = await api("/api/alerts"); al.list = d.alerts || []; al.phones = d.phones || []; al.log = d.log || []; } catch(e) {}
+ if (swReg) { try { al.sub = await swReg.pushManager.getSubscription(); } catch(e) {} }
+ renderAlerts();
+}
+function renderAlerts(){
+ if (!ALERTS_API) return;
+ $("#alerts").hidden = false;
+ const box = $("#alPhone"), others = al.phones.map(p => p.name).join(", ");
+ const sig = JSON.stringify([!!al.sub, pushOK && Notification.permission, others]);
+ if (box.dataset.sig !== sig) { box.dataset.sig = sig;   // only redraw when something changed, so typing isn't wiped
+ let h = "<h3>This phone</h3>";
+ if (!pushOK && isIOS && !standalone) h += `<p>On iPhone, notifications only work from the Home Screen app. In Safari tap <b>Share → Add to Home Screen</b>, then open WDW Wait Times from its icon and come back here.</p>`;
+ else if (!pushOK) h += `<p>This browser can't show notifications. Try Safari or Chrome on your phone.</p>`;
+ else if (al.sub && Notification.permission === "granted") h += `<p>Alerts are <b>on</b> for this phone${store.get("wdw-phone","") ? " (" + esc(store.get("wdw-phone","")) + ")" : ""}.</p><div class="btns"><button class="go" id="alTest" type="button">Send a test</button><button class="ghost" id="alOff" type="button">Turn off on this phone</button></div>`;
+ else if (Notification.permission === "denied") h += `<p>Notifications are blocked for this app. On iPhone: <b>Settings → Notifications → WDW Wait Times</b> → Allow Notifications, then reopen the app.</p>`;
+ else h += `<label for="alName">Name for this phone</label><input id="alName" maxlength="30" placeholder="e.g. Ming's iPhone" value="${esc(store.get("wdw-phone",""))}"><button class="go" id="alOn" type="button">Turn on alerts on this phone</button>`;
+ h += `<div class="msg" id="alMsg" role="status"></div><p class="note" style="margin:8px 0 0">${others ? "Sends to: " + esc(others) : "No phones connected yet."}</p>`;
+ box.innerHTML = h; }
+ // ride picker: rides from every park, minus skipped ones
+ const sel = $("#alRide"), keep = sel.value;
+ sel.innerHTML = PARKS.map(p => { const its = (st.data[p.key]?.items || []).filter(x => x.t === "r" && !isSkip(x)).sort((a,b) => a.n.localeCompare(b.n));
+   return its.length ? `<optgroup label="${esc(p.name)}">${its.map(x => `<option value="${esc(p.key + "|" + x.id)}">${esc(x.n)}</option>`).join("")}</optgroup>` : ""; }).join("") || "<option value=''>Loading rides…</option>";
+ if (keep) sel.value = keep;
+ $("#alMinWrap").hidden = $("#alType").value === "reopen";
+ const live = id => { for (const p of PARKS) { const x = (st.data[p.key]?.items || []).find(i => i.id === id); if (x) return x; } return null; };
+ $("#alList").innerHTML = al.list.length ? al.list.map(a => { const x = live(a.rideId);
+   const now = x ? (typeof x.w === "number" ? ` · now ${x.w} min` : x.status === "DOWN" ? " · down now" : "") : "";
+   return `<li><span><b>${esc(a.rideName)}</b><br><span class="note">${a.type === "reopen" ? "When it reopens" : "At or under " + a.minutes + " min"} · ${esc(a.parkName)}${now}</span></span><button class="ghost" style="margin:0" type="button" data-del="${esc(a.id)}">Remove</button></li>`; }).join("")
+   : `<li class="note">No alerts yet. Add one, or tap Alert next to any ride.</li>`;
+ $("#alLog").innerHTML = al.log.length ? al.log.slice(0,5).map(l => `<li><span><b>${esc(l.title)}</b><br><span class="note">${esc(l.body)} · ${esc(fmtTime(l.t))}</span></span></li>`).join("") : `<li class="note">Nothing yet.</li>`;
+}
+const alMsg = (id, t) => { const m = $("#" + id); if (m) m.textContent = t; };
+async function alertsOn(){
+ const name = ($("#alName")?.value || "").trim() || "Phone";
+ try {
+   alMsg("alMsg", "Asking for permission…");
+   const perm = await Notification.requestPermission();
+   if (perm !== "granted") { alMsg("alMsg", "Notifications weren't allowed."); renderAlerts(); return; }
+   swReg = swReg || await navigator.serviceWorker.ready;
+   const {publicKey} = await api("/api/vapid");
+   let sub = await swReg.pushManager.getSubscription();
+   if (!sub) sub = await swReg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:keyBytes(publicKey)});
+   await api("/api/subscribe", {subscription: sub.toJSON(), name});
+   store.set("wdw-phone", name); al.sub = sub;
+   await loadAlerts(); setTimeout(() => alMsg("alMsg", "Done. Tap “Send a test” to check it."), 50);
+ } catch(e) { alMsg("alMsg", "Couldn't turn on alerts: " + e.message); }
+}
+$("#alerts").addEventListener("click", async e => {
+ const t = e.target.closest("button"); if (!t) return;
+ if (t.id === "alOn") alertsOn();
+ else if (t.id === "alTest") { alMsg("alMsg", "Sending…"); try { const d = await api("/api/test", {endpoint: al.sub?.endpoint}); alMsg("alMsg", d.results?.some(r => r.status >= 200 && r.status < 300) ? "Sent. It should pop up in a few seconds." : "Couldn't deliver it. Try turning alerts off and on again."); } catch(err) { alMsg("alMsg", "Couldn't send: " + err.message); } }
+ else if (t.id === "alOff") { try { if (al.sub) { await api("/api/unsubscribe", {endpoint: al.sub.endpoint}); await al.sub.unsubscribe(); } al.sub = null; } catch(err) {} loadAlerts(); }
+ else if (t.id === "alAdd") {
+   const [pk, rideId] = ($("#alRide").value || "").split("|"), p = PARKS.find(q => q.key === pk), x = (st.data[pk]?.items || []).find(i => i.id === rideId);
+   if (!p || !x) { alMsg("alAddMsg", "Pick a ride first."); return; }
+   const type = $("#alType").value, minutes = +$("#alMin").value || 30;
+   try { await api("/api/alerts", {rideId, rideName:x.n, parkId:p.id, parkName:p.name, type, minutes}); alMsg("alAddMsg", `Added: ${x.n} ${type === "reopen" ? "when it reopens" : "at or under " + minutes + " min"}.`); loadAlerts(); }
+   catch(err) { alMsg("alAddMsg", "Couldn't add it: " + err.message); }
+ }
+ else if (t.dataset.del) { try { await api("/api/alerts/delete", {id: t.dataset.del}); } catch(err) {} loadAlerts(); }
+});
+$("#alType").addEventListener("change", () => { $("#alMinWrap").hidden = $("#alType").value === "reopen"; });
+$("#list").addEventListener("click", e => {
+ const b = e.target.closest("[data-bell]"); if (!b) return;
+ const p = PARKS.find(q => (st.data[q.key]?.items || []).some(i => i.id === b.dataset.bell));
+ renderAlerts(); if (p) $("#alRide").value = p.key + "|" + b.dataset.bell;
+ $("#alerts").scrollIntoView({behavior:"smooth"}); setTimeout(() => $("#alMin").focus({preventScroll:true}), 400);
+});
+if (ALERTS_API && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").then(r => { swReg = r; loadAlerts(); }).catch(() => loadAlerts());
+else loadAlerts();
+const alertsTimer = setInterval(() => { if (!document.hidden) loadAlerts(); }, 60000);
 
 if (st.mode === "gps") startGps();
 render();
