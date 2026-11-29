@@ -77,6 +77,19 @@ h2{font:400 clamp(24px,3.4vw,32px)/1.1 Limelight,serif;margin:0}
 .chip,.sr{display:inline-block;font-size:12px;font-weight:700;border-radius:99px;padding:0 8px;margin-left:6px;white-space:nowrap}
 .chip{background:var(--gold);color:#17110f}.sr{border:1px solid var(--line);font-weight:600}
 .closed{opacity:.55}
+.fcpick{border-radius:14px;padding:16px 18px;margin:12px 0 16px;background:var(--card);border:1px solid var(--line);border-left:8px solid var(--ok)}
+.fcpick.meh{border-left-color:var(--mid)}.fcpick.bad{border-left-color:var(--hi)}
+.fcpick small{display:block;color:var(--mute);font-size:14px}
+.fcpick b{display:block;font:400 clamp(24px,4vw,32px)/1.15 Limelight,serif;margin:4px 0 6px}
+.fcpick p{margin:0;font-size:15px}
+.fct{border-collapse:separate;border-spacing:4px;width:100%;min-width:340px;font-size:14px}
+.fct th{font-weight:600;color:var(--mute);text-align:center;padding:2px 4px;white-space:nowrap}
+.fct th:first-child,.fct td:first-child{text-align:left}
+.fct td{text-align:center;border-radius:8px;padding:8px 4px;font-weight:700;white-space:nowrap;line-height:1.2}
+.fct td small{display:block;font-weight:500;font-size:11px;opacity:.85}
+.fct td.d{font-weight:600;background:none;padding-left:0}
+.fct .vq{background:light-dark(#cdeccf,#174a26)}.fct .q{background:light-dark(#e6f4d7,#2b4520)}.fct .b{background:light-dark(#fbe6b8,#4d3a10)}.fct .vb{background:light-dark(#f8cfcf,#5a1f22)}.fct .na{color:var(--mute);font-weight:500}
+.fct td.best{outline:3px solid var(--ink);outline-offset:-3px}
 .al{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
 .al .box{border:1px solid var(--line);border-radius:14px;padding:16px;background:var(--card)}
 .al h3{margin:0 0 8px;font-size:17px}
@@ -143,6 +156,13 @@ h2{font:400 clamp(24px,3.4vw,32px)/1.1 Limelight,serif;margin:0}
 <div class="dg" id="deals"></div>
 </div></section>
 
+<section class="band" id="fcband" hidden><div class="wrap">
+<h2>Crowd forecast</h2>
+<div class="fcpick" id="fcpick" aria-live="polite"></div>
+<div class="scroll"><table class="fct" id="fct"></table></div>
+<p class="note">Forecasts from <a href="https://queue-times.com/" style="color:inherit">Queue-Times</a>. The % ranks a day against all of that park's days: under 25% is very quiet, 75% and up is very busy. The outlined park is the quietest that day.</p>
+</div></section>
+
 <section class="band" id="walkband" hidden><div class="wrap">
 <h2>Walk vs. wait</h2>
 <p class="note" id="walknote">Bottom-left is the sweet spot: close by and a short line.</p>
@@ -172,9 +192,9 @@ h2{font:400 clamp(24px,3.4vw,32px)/1.1 Limelight,serif;margin:0}
 <div class="al">
 <div class="box" id="alPhone"></div>
 <div class="box"><h3>Add an alert</h3>
-<label for="alRide">Ride</label><select id="alRide"></select>
-<label for="alType">Tell us when</label><select id="alType"><option value="under">The wait is at or under…</option><option value="reopen">It reopens after breaking down</option></select>
-<div id="alMinWrap"><label for="alMin">Minutes</label><input id="alMin" type="number" inputmode="numeric" min="5" max="180" step="5" value="30"></div>
+<div id="alRideWrap"><label for="alRide">Ride</label><select id="alRide"></select></div>
+<label for="alType">Tell us when</label><select id="alType"><option value="under">The wait is at or under…</option><option value="reopen">It reopens after breaking down</option><option value="quietday">A park looks quiet tomorrow (7 PM heads-up)</option></select>
+<div id="alMinWrap"><label for="alMin" id="alMinLabel">Minutes</label><input id="alMin" type="number" inputmode="numeric" min="5" max="180" step="5" value="30"></div>
 <button class="go" id="alAdd" type="button">Add alert</button>
 <div class="msg" id="alAddMsg" role="status"></div></div>
 <div class="box"><h3>Your alerts</h3><ul id="alList"><li>Loading…</li></ul>
@@ -196,7 +216,7 @@ const PROXY = "";
 const REFRESH_MS = 5 * 60 * 1000;
 // Address of the alert checker on Cloudflare (alerts-worker/worker.js). Leave "" to hide alerts.
 const ALERTS_API = "https://wdw-alerts.nyy2smp.workers.dev";
-const APP_VERSION = "2026-11-28T21:45"; // date-time; bump on every change so open copies reload themselves
+const APP_VERSION = "2026-11-28T22:00"; // date-time; bump on every change so open copies reload themselves
 
 const PARKS = [
  {key:"hs",name:"Hollywood Studios",match:/hollywood/i,lat:28.3575,lon:-81.5583,r:.75,id:"288747d1-8b4f-4a64-867e-ea7c9b27bad8"},
@@ -556,6 +576,43 @@ const ro = new ResizeObserver(drawFig); ro.observe($("#figbox"));
 const pollTimer = setInterval(() => { if (!document.hidden) refresh(); }, REFRESH_MS);
 const ageTimer = setInterval(renderHead, 30000);
 
+// ---------- crowd forecast (via the alert checker, from Queue-Times) ----------
+const SHORT = {mk:"MK", ep:"EPCOT", hs:"Studios", ak:"AK"};
+const lvlCls = p => p == null ? "na" : p < 25 ? "vq" : p < 50 ? "q" : p < 75 ? "b" : "vb";
+const hm = t => { const [h, m] = t.split(":").map(Number); return (h % 12 || 12) + (m ? ":" + String(m).padStart(2,"0") : "") + (h < 12 || h === 24 ? " AM" : " PM"); };
+const span = t => t ? t.split("-").map(hm).join("–") : "";
+const dayName = (d, i) => i === 0 ? "Today" : i === 1 ? "Tomorrow" : new Date(d + "T12:00:00").toLocaleDateString("en-US", {weekday:"short", month:"short", day:"numeric"});
+async function loadForecast(){
+ if (!ALERTS_API) return;
+ try { st.fc = await api("/api/forecast"); } catch(e) { return; }
+ renderForecast();
+}
+function renderForecast(){
+ const fc = st.fc; if (!fc || !fc.parks) return;
+ const order = ["mk","ep","hs","ak"], today = parkDate();
+ const dates = [...new Set(order.flatMap(k => (fc.parks[k] || []).map(d => d.date)))].filter(d => d >= today).sort().slice(0, 7);
+ if (!dates.length) return;
+ $("#fcband").hidden = false;
+ const get = (k, d) => (fc.parks[k] || []).find(x => x.date === d);
+ // tomorrow's pick
+ const tom = parkDate(1), opts = order.map(k => ({k, d: get(k, tom)})).filter(x => x.d && x.d.pct != null).sort((a,b) => a.d.pct - b.d.pct);
+ const pick = $("#fcpick");
+ if (opts.length) {
+   const b = opts[0], hrs = b.d.periods.find(p => p.label === "Park hours"), party = b.d.periods.find(p => /ticketed/i.test(p.label));
+   const name = PARKS.find(p => p.key === b.k).name, tone = b.d.pct < 30 ? "" : b.d.pct < 50 ? " meh" : " bad";
+   const head = b.d.pct < 30 ? `Go to ${name} tomorrow` : b.d.pct < 50 ? `Tomorrow's best bet: ${name}` : `Busy everywhere tomorrow. Least bad: ${name}`;
+   pick.className = "fcpick" + tone;
+   pick.innerHTML = `<small>Crowd forecast for tomorrow, ${esc(dayName(tom, 2))}</small><b>${esc(head)}</b><p>${esc(b.d.level || "")} · ${b.d.pct}%${hrs && hrs.time ? " · Open " + esc(span(hrs.time)) : ""}${party ? ` · Closes early for a ticketed party (${esc(span(party.time))})` : ""}</p><p class="note" style="margin-top:6px">Then: ${opts.slice(1).map(x => esc(PARKS.find(p => p.key === x.k).name) + " " + x.d.pct + "%").join(" · ")}</p>`;
+ } else pick.innerHTML = `<small>Crowd forecast for tomorrow</small><b>No forecast yet</b>`;
+ // 7-day grid
+ $("#fct").innerHTML = `<thead><tr><th>Day</th>${order.map(k => `<th>${SHORT[k]}</th>`).join("")}</tr></thead><tbody>${dates.map((d, i) => {
+   const cells = order.map(k => get(k, d)), min = Math.min(...cells.filter(c => c && c.pct != null).map(c => c.pct));
+   return `<tr><td class="d">${esc(dayName(d, i))}</td>${cells.map(c => { if (!c || c.pct == null) return `<td class="na">–</td>`;
+     const party = c.periods.some(p => /ticketed/i.test(p.label));
+     return `<td class="${lvlCls(c.pct)}${c.pct === min ? " best" : ""}" title="${esc(c.level || "")}">${c.pct}%${party ? "<small>party night</small>" : ""}</td>`; }).join("")}</tr>`; }).join("")}</tbody>`;
+}
+const fcTimer = setInterval(() => { if (!document.hidden) loadForecast(); }, 60*60e3);
+
 // ---------- ride alerts ----------
 const al = { list:[], phones:[], log:[], sub:null };
 const api = async (path, body) => { const r = await fetch(ALERTS_API + path, body ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)} : {cache:"no-store"}); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "HTTP " + r.status); return d; };
@@ -589,11 +646,11 @@ function renderAlerts(){
  sel.innerHTML = PARKS.map(p => { const its = (st.data[p.key]?.items || []).filter(x => x.t === "r" && !isSkip(x)).sort((a,b) => a.n.localeCompare(b.n));
    return its.length ? `<optgroup label="${esc(p.name)}">${its.map(x => `<option value="${esc(p.key + "|" + x.id)}">${esc(x.n)}</option>`).join("")}</optgroup>` : ""; }).join("") || "<option value=''>Loading rides…</option>";
  if (keep) sel.value = keep;
- $("#alMinWrap").hidden = $("#alType").value === "reopen";
+ syncAlertForm();
  const live = id => { for (const p of PARKS) { const x = (st.data[p.key]?.items || []).find(i => i.id === id); if (x) return x; } return null; };
  $("#alList").innerHTML = al.list.length ? al.list.map(a => { const x = live(a.rideId);
    const now = x ? (typeof x.w === "number" ? ` · now ${x.w} min` : x.status === "DOWN" ? " · down now" : "") : "";
-   return `<li><span><b>${esc(a.rideName)}</b><br><span class="note">${a.type === "reopen" ? "When it reopens" : "At or under " + a.minutes + " min"} · ${esc(a.parkName)}${now}</span></span><button class="ghost" style="margin:0" type="button" data-del="${esc(a.id)}">Remove</button></li>`; }).join("")
+   return `<li><span><b>${esc(a.rideName)}</b><br><span class="note">${a.type === "quietday" ? "7 PM heads-up when a park's forecast is " + a.minutes + "% or lower" : (a.type === "reopen" ? "When it reopens" : "At or under " + a.minutes + " min") + " · " + esc(a.parkName) + now}</span></span><button class="ghost" style="margin:0" type="button" data-del="${esc(a.id)}">Remove</button></li>`; }).join("")
    : `<li class="note">No alerts yet. Add one, or tap Alert next to any ride.</li>`;
  $("#alLog").innerHTML = al.log.length ? al.log.slice(0,5).map(l => `<li><span><b>${esc(l.title)}</b><br><span class="note">${esc(l.body)} · ${esc(fmtTime(l.t))}</span></span></li>`).join("") : `<li class="note">Nothing yet.</li>`;
 }
@@ -618,6 +675,11 @@ $("#alerts").addEventListener("click", async e => {
  if (t.id === "alOn") alertsOn();
  else if (t.id === "alTest") { alMsg("alMsg", "Sending…"); try { const d = await api("/api/test", {endpoint: al.sub?.endpoint}); alMsg("alMsg", d.results?.some(r => r.status >= 200 && r.status < 300) ? "Sent. It should pop up in a few seconds." : "Couldn't deliver it. Try turning alerts off and on again."); } catch(err) { alMsg("alMsg", "Couldn't send: " + err.message); } }
  else if (t.id === "alOff") { try { if (al.sub) { await api("/api/unsubscribe", {endpoint: al.sub.endpoint}); await al.sub.unsubscribe(); } al.sub = null; } catch(err) {} loadAlerts(); }
+ else if (t.id === "alAdd" && $("#alType").value === "quietday") {
+   const pct = +$("#alMin").value || 25;
+   try { await api("/api/alerts", {type:"quietday", minutes:pct}); alMsg("alAddMsg", `Added: a 7 PM heads-up when a park's forecast for tomorrow is ${pct}% or lower.`); loadAlerts(); }
+   catch(err) { alMsg("alAddMsg", "Couldn't add it: " + err.message); }
+ }
  else if (t.id === "alAdd") {
    const [pk, rideId] = ($("#alRide").value || "").split("|"), p = PARKS.find(q => q.key === pk), x = (st.data[pk]?.items || []).find(i => i.id === rideId);
    if (!p || !x) { alMsg("alAddMsg", "Pick a ride first."); return; }
@@ -627,13 +689,22 @@ $("#alerts").addEventListener("click", async e => {
  }
  else if (t.dataset.del) { try { await api("/api/alerts/delete", {id: t.dataset.del}); } catch(err) {} loadAlerts(); }
 });
-$("#alType").addEventListener("change", () => { $("#alMinWrap").hidden = $("#alType").value === "reopen"; });
+function syncAlertForm(){
+ const t = $("#alType").value;
+ $("#alMinWrap").hidden = t === "reopen"; $("#alRideWrap").hidden = t === "quietday";
+ $("#alMinLabel").textContent = t === "quietday" ? "Crowd forecast at or under (%)" : "Minutes";
+ if (t === "quietday" && +$("#alMin").value > 60) $("#alMin").value = 25;
+ if (t === "quietday" && $("#alMin").dataset.mode !== "pct") { $("#alMin").value = 25; $("#alMin").dataset.mode = "pct"; }
+ if (t !== "quietday" && $("#alMin").dataset.mode === "pct") { $("#alMin").value = 30; $("#alMin").dataset.mode = ""; }
+}
+$("#alType").addEventListener("change", syncAlertForm);
 $("#list").addEventListener("click", e => {
  const b = e.target.closest("[data-bell]"); if (!b) return;
  const p = PARKS.find(q => (st.data[q.key]?.items || []).some(i => i.id === b.dataset.bell));
  renderAlerts(); if (p) $("#alRide").value = p.key + "|" + b.dataset.bell;
  $("#alerts").scrollIntoView({behavior:"smooth"}); setTimeout(() => $("#alMin").focus({preventScroll:true}), 400);
 });
+loadForecast();
 if (ALERTS_API && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").then(r => { swReg = r; loadAlerts(); }).catch(() => loadAlerts());
 else loadAlerts();
 const alertsTimer = setInterval(() => { if (!document.hidden) loadAlerts(); }, 60000);

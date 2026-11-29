@@ -3,6 +3,9 @@ const APP_ORIGIN = "https://nyy2smp.github.io";
 const APP_URL = APP_ORIGIN + "/wdw-live-waits/";
 const API = "https://api.themeparks.wiki/v1";
 const MAX_ALERTS = 40, MAX_SUBS = 10;
+const QT = {mk: 6, ep: 5, hs: 7, ak: 8}, QT_NAMES = {mk: "Magic Kingdom", ep: "EPCOT", hs: "Hollywood Studios", ak: "Animal Kingdom"};
+const NY = "America/New_York";
+const nyDate = (t = Date.now()) => new Date(t).toLocaleDateString("en-CA", {timeZone: NY});
 const te = new TextEncoder();
 const enc = s => te.encode(s);
 const concat = (...parts) => { const a = parts.map(p => p instanceof Uint8Array ? p : new Uint8Array(p)); const out = new Uint8Array(a.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of a) { out.set(p, o); o += p.length; } return out; };
@@ -56,7 +59,7 @@ if (dead.size) await kvPut(env, "subs", subs.filter(s => !dead.has(s.id)));
 return results;
 }
 async function check(env){
-const alerts = await kvGet(env, "alerts", []);
+const alerts = (await kvGet(env, "alerts", [])).filter(a => a.type !== "quietday");
 if (!alerts.length) return {checked: 0};
 const live = {};
 for (const pid of [...new Set(alerts.map(a => a.parkId))]) {
@@ -83,6 +86,50 @@ await kvPut(env, "log", [...fires.map(f => ({t: Date.now(), title: f.title, body
 }
 return {checked: alerts.length, fired: fires.length};
 }
+function parseCal(html){
+return html.split(/class=["']box is-fullheight calendar-day["']/).slice(1).map(c => {
+const d = c.match(/calendar\/(\d{4})\/(\d{2})\/(\d{2})/); if (!d) return null;
+const pct = c.match(/calendar-day-percent["']>(\d+)/), lvl = c.match(/calendar-day-level["']>\s*([^<]+?)\s*</);
+const periods = [...c.matchAll(/calendar-day-period["']>([\s\S]*?)<\/div>/g)].map(p => ({label: (p[1].match(/aria-label=["']([^"']+)/) || [])[1] || "Park hours", time: (p[1].match(/(\d\d:\d\d-\d\d:\d\d)/) || [])[1] || ""}));
+return {date: d[1] + "-" + d[2] + "-" + d[3], pct: pct ? +pct[1] : null, level: lvl ? lvl[1].trim() : null, forecast: /calendar-day-forecast/.test(c), periods};
+}).filter(Boolean);
+}
+async function forecast(env, force){
+const cached = await kvGet(env, "fc", null);
+if (!force && cached && Date.now() - cached.t < 3 * 3600e3 && cached.today === nyDate()) return cached;
+const today = nyDate(), end = nyDate(Date.now() + 6 * 864e5);
+const months = [...new Set([today.slice(0, 7), end.slice(0, 7)])], parks = {};
+let ok = 0;
+for (const k in QT) {
+parks[k] = [];
+for (const ym of months) {
+try { const r = await fetch("https://queue-times.com/parks/" + QT[k] + "/calendar/" + ym.replace("-", "/"), {headers: {"User-Agent": "wdw-wait-times-alerts (personal trip planner)"}}); if (!r.ok) continue; const days = parseCal(await r.text()).filter(x => x.date >= today && x.date <= end); parks[k].push(...days); if (days.length) ok++; } catch (e) {}
+}
+}
+for (const k in parks) parks[k] = parks[k].filter((x, i, arr) => arr.findIndex(y => y.date === x.date) === i).sort((a, b) => a.date < b.date ? -1 : 1);
+if (!ok && cached) return cached;
+const fc = {t: Date.now(), today, parks, source: "https://queue-times.com/"};
+await kvPut(env, "fc", fc);
+return fc;
+}
+const fmtHM = t => { const [h, m] = t.split(":").map(Number), hh = h % 12 || 12; return hh + (m ? ":" + String(m).padStart(2, "0") : "") + (h < 12 || h === 24 ? " AM" : " PM"); };
+async function quietDay(env){
+const now = Date.now(), hour = +new Date(now).toLocaleString("en-US", {timeZone: NY, hour: "numeric", hour12: false});
+if (hour !== 19) return;
+const today = nyDate(now);
+if ((await kvGet(env, "qdSent", "")) === today) return;
+const alerts = (await kvGet(env, "alerts", [])).filter(a => a.type === "quietday");
+await kvPut(env, "qdSent", today);
+if (!alerts.length) return;
+const limit = Math.max(...alerts.map(a => a.minutes)), fc = await forecast(env, false), tom = nyDate(now + 864e5);
+const days = Object.keys(QT).map(k => ({k, d: fc.parks[k].find(x => x.date === tom)})).filter(x => x.d && x.d.pct != null).sort((a, b) => a.d.pct - b.d.pct);
+if (!days.length || days[0].d.pct > limit) return;
+const best = days[0], hrs = best.d.periods.find(p => p.label === "Park hours"), party = best.d.periods.find(p => /ticketed/i.test(p.label));
+const msg = {title: "Tomorrow: " + QT_NAMES[best.k] + " looks " + (best.d.level || "quiet").toLowerCase() + " (" + best.d.pct + "%)", body: (hrs && hrs.time ? "Open " + hrs.time.split("-").map(fmtHM).join("–") + (party ? ", party after" : "") + ". " : "") + days.slice(1).map(x => QT_NAMES[x.k] + " " + x.d.pct + "%").join(" · "), tag: "quietday", url: APP_URL};
+await pushAll(env, [msg]);
+const log = await kvGet(env, "log", []);
+await kvPut(env, "log", [{t: now, title: msg.title, body: msg.body}, ...log].slice(0, 20));
+}
 const cors = req => ({ "Access-Control-Allow-Origin": APP_ORIGIN, "Access-Control-Allow-Methods": "GET,POST,DELETE,OPTIONS", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "86400", Vary: "Origin" });
 const json = (req, data, status = 200) => new Response(JSON.stringify(data), {status, headers: {"Content-Type": "application/json", ...cors(req)}});
 const clean = (s, n) => String(s ?? "").replace(/[\u0000-\u001f<>]/g, "").slice(0, n);
@@ -95,6 +142,7 @@ if (path === "" || path === "/") {
 const [alerts, subs] = await Promise.all([kvGet(env, "alerts", []), kvGet(env, "subs", [])]);
 return new Response("WDW Wait Times alert checker is running.\n" + alerts.length + " alert(s), " + subs.length + " phone(s) connected.\n", {headers: {"Content-Type": "text/plain"}});
 }
+if (path === "/api/forecast") return json(req, await forecast(env, false));
 if (path === "/api/vapid") return json(req, {publicKey: (await vapid(env)).publicKey});
 if (path === "/api/alerts" && req.method === "GET") {
 const [alerts, subs, log] = await Promise.all([kvGet(env, "alerts", []), kvGet(env, "subs", []), kvGet(env, "log", [])]);
@@ -116,6 +164,7 @@ return json(req, {ok: true});
 }
 if (path === "/api/alerts" && req.method === "POST") {
 const a = { id: crypto.randomUUID().slice(0, 8), rideId: clean(body.rideId, 64), rideName: clean(body.rideName, 80), parkId: clean(body.parkId, 64), parkName: clean(body.parkName, 40), type: body.type === "reopen" ? "reopen" : "under", minutes: Math.max(5, Math.min(180, Math.round(+body.minutes || 30))), added: Date.now() };
+if (body.type === "quietday") Object.assign(a, {type: "quietday", rideId: "quiet-day-tomorrow", rideName: "Quiet park tomorrow", parkId: "all-parks-wdw", parkName: "All parks", minutes: Math.max(5, Math.min(60, Math.round(+body.minutes || 25)))});
 if (!/^[\w-]{8,64}$/.test(a.rideId) || !/^[\w-]{8,64}$/.test(a.parkId) || !a.rideName) return json(req, {error: "Bad alert"}, 400);
 const alerts = await kvGet(env, "alerts", []);
 if (alerts.length >= MAX_ALERTS) return json(req, {error: "Too many alerts"}, 400);
@@ -136,5 +185,5 @@ return json(req, {error: "Not found"}, 404);
 }
 export default {
 async fetch(req, env){ try { return await handle(req, env); } catch (e) { return json(req, {error: "Server error"}, 500); } },
-async scheduled(event, env, ctx){ ctx.waitUntil(check(env)); }
+async scheduled(event, env, ctx){ ctx.waitUntil(Promise.all([check(env), quietDay(env)])); }
 };
