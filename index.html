@@ -77,6 +77,14 @@ h2{font:400 clamp(24px,3.4vw,32px)/1.1 Limelight,serif;margin:0}
 .chip,.sr{display:inline-block;font-size:12px;font-weight:700;border-radius:99px;padding:0 8px;margin-left:6px;white-space:nowrap}
 .chip{background:var(--gold);color:#17110f}.sr{border:1px solid var(--line);font-weight:600}
 .closed{opacity:.55}
+.tag{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.skip{min-height:36px;font-size:14px;padding:0 12px;background:transparent;color:var(--mute);border:1px solid var(--line);border-radius:99px}
+.skip:hover{color:var(--ink);border-color:var(--ink)}
+.row.skipped{opacity:.5}
+.share{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px;font-size:14px;color:var(--mute)}
+.share button{background:var(--red);color:#fff;font-weight:700;border:0}
+.toast{position:fixed;left:12px;right:12px;margin:0 auto;width:fit-content;bottom:calc(16px + env(safe-area-inset-bottom));background:#17110f;color:#fff;border-radius:12px;padding:8px 8px 8px 16px;display:flex;gap:12px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.3);z-index:9;max-width:calc(100vw - 24px);font-size:15px}
+.toast span{flex:1}.toast button{flex:none;background:var(--gold);color:#17110f;font-weight:800;border:0}
 .hours{border:1px solid var(--line);border-left:6px solid var(--red);border-radius:12px;padding:12px 16px;margin:0 0 12px;background:var(--card)}
 .hours .st{font-weight:800;font-size:17px;margin:0 0 4px}
 .hours .st.open{color:var(--ok)}.hours .st.shut{color:var(--hi)}
@@ -87,7 +95,7 @@ h2{font:400 clamp(24px,3.4vw,32px)/1.1 Limelight,serif;margin:0}
 .foot{color:var(--mute);font-size:14px;border-top:1px solid var(--line);padding-bottom:calc(32px + env(safe-area-inset-bottom))}
 .foot a{color:inherit}
 [hidden]{display:none!important}
-@media(max-width:700px){.top{grid-template-columns:minmax(0,1fr)}.row{grid-template-columns:62px minmax(0,1fr)}.tag{grid-column:2;text-align:left}}
+@media(max-width:700px){.top{grid-template-columns:minmax(0,1fr)}.row{grid-template-columns:62px minmax(0,1fr)}.tag{grid-column:2;text-align:left;flex-direction:row;justify-content:space-between;align-items:center}}
 @media(prefers-reduced-motion:no-preference){.spin{animation:sp 1s linear infinite;display:inline-block}@keyframes sp{to{transform:rotate(360deg)}}}
 </style></head><body>
 <header class="marq band"><div class="wrap top">
@@ -133,8 +141,11 @@ h2{font:400 clamp(24px,3.4vw,32px)/1.1 Limelight,serif;margin:0}
 <button id="sWait" type="button" aria-pressed="false">Shortest wait</button>
 <button id="sName" type="button" aria-pressed="false">A–Z</button>
 <button id="fRides" type="button" aria-pressed="true">Rides only</button>
+<button id="fOurs" type="button" aria-pressed="true">Our rides</button>
 </div>
+<div class="share" id="share"></div>
 <ul class="list" id="list"></ul>
+<div class="toast" id="toast" hidden role="status"></div>
 </div></section>
 
 <footer class="band foot"><div class="wrap">
@@ -149,7 +160,7 @@ const API = "https://api.themeparks.wiki/v1";
 // If your browser blocks the API directly, put a relay URL here (see README), e.g. "https://my-relay.workers.dev/?url="
 const PROXY = "";
 const REFRESH_MS = 5 * 60 * 1000;
-const APP_VERSION = "2026-11-28.8"; // bump on every change so open copies reload themselves
+const APP_VERSION = "2026-11-28.9"; // bump on every change so open copies reload themselves
 
 const PARKS = [
  {key:"hs",name:"Hollywood Studios",match:/hollywood/i,lat:28.3575,lon:-81.5583,r:.75,id:"288747d1-8b4f-4a64-867e-ea7c9b27bad8"},
@@ -180,8 +191,36 @@ const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSO
 const get = async u => { const r = await fetch(PROXY ? PROXY + encodeURIComponent(u) : u, {cache:"no-store"}); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); };
 
 // ---------- state ----------
-const st = { hours:{}, sched:{}, data:{}, coords: store.get("wdw-coords", {}), me:null, locMsg:"", mode: store.get("wdw-mode","gps"),
+const DEFAULT_SKIP = ["Swiss Family Treehouse"];
+const st = { skip: new Set(store.get("wdw-skip", null) ?? DEFAULT_SKIP.map(norm)), ours: store.get("wdw-ours", true), hours:{}, sched:{}, data:{}, coords: store.get("wdw-coords", {}), me:null, locMsg:"", mode: store.get("wdw-mode","gps"),
  tab:null, sort: store.get("wdw-sort", null), rides: store.get("wdw-rides", true), fetchedAt:0, loading:false, failed:false };
+
+// ---------- skipped rides ("not for us") ----------
+const isSkip = x => st.skip.has(norm(x.n));
+const saveSkip = () => store.set("wdw-skip", [...st.skip]);
+// A shared link (?skip=a,b,c) replaces this phone's list with the sender's
+{
+ const q = new URLSearchParams(location.search).get("skip");
+ if (q != null) {
+   const list = q.split(",").map(x => x.trim()).filter(Boolean).slice(0, 300);
+   st.skip = new Set(list); saveSkip();
+   history.replaceState(null, "", location.pathname);
+   setTimeout(() => toast(`Got the shared list: ${list.length} ride${list.length === 1 ? "" : "s"} skipped.`), 300);
+ }
+}
+let toastTimer = null;
+function toast(msg, undo){
+ const t = $("#toast");
+ t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button type="button" id="undo">Undo</button>' : ""}`;
+ t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 5000);
+ if (undo) $("#undo").onclick = () => { undo(); t.hidden = true; };
+}
+async function shareList(){
+ const url = location.origin + location.pathname + "?skip=" + [...st.skip].map(encodeURIComponent).join(",");
+ const text = "Our WDW Wait Times list: tap to use the same skipped rides.";
+ try { if (navigator.share) { await navigator.share({title:"WDW Wait Times", text, url}); return; } } catch(e) { if (e.name === "AbortError") return; }
+ try { await navigator.clipboard.writeText(url); toast("Link copied. Text it to Ming."); } catch(e) { prompt("Copy this link and send it to Ming:", url); }
+}
 
 // ---------- location ----------
 let watchId = null;
@@ -291,7 +330,7 @@ function itemsFor(p, here){
 }
 function deals(){
  const c = curPark();
- return PARKS.filter(p => (!c || p.key === c.key) && !hidden(p, c)).flatMap(p => itemsFor(p, c && p.key === c.key).filter(x => x.deal))
+ return PARKS.filter(p => (!c || p.key === c.key) && !hidden(p, c)).flatMap(p => itemsFor(p, c && p.key === c.key).filter(x => x.deal && !isSkip(x)))
    .sort((a,b) => (b.avg - b.w) - (a.avg - a.w));
 }
 const THEME = {hs:"#b5121b", mk:"#2456a6", ep:"#5b2a86", ak:"#2f6b3a", none:"#2b2a33"};
@@ -337,7 +376,7 @@ function renderDeals(){
 }
 function drawFig(){
  const c = curPark(), band = $("#walkband");
- const d = c ? itemsFor(c, true).filter(x => typeof x.w === "number" && x.wm != null && x.t !== "s") : [];
+ const d = c ? itemsFor(c, true).filter(x => typeof x.w === "number" && x.wm != null && x.t !== "s" && !isSkip(x)) : [];
  band.hidden = d.length < 2; if (band.hidden) return;
  const s = $("#fig"), W = s.clientWidth, H = s.clientHeight, narrow = W < 520;
  if (!W) return;
@@ -379,6 +418,11 @@ function renderList(){
  ["sNear","sWait","sName"].forEach(id => $("#"+id).setAttribute("aria-pressed", ({sNear:"near",sWait:"wait",sName:"name"})[id] === sort));
  $("#fRides").setAttribute("aria-pressed", st.rides);
  if (st.rides) it = it.filter(x => x.t === "r");
+ $("#fOurs").setAttribute("aria-pressed", st.ours);
+ const nSkip = it.filter(isSkip).length;
+ $("#fOurs").textContent = st.ours ? `Our rides${nSkip ? " (" + nSkip + " skipped)" : ""}` : "Our rides";
+ if (st.ours) it = it.filter(x => !isSkip(x));
+ $("#share").innerHTML = st.skip.size ? `<span>${st.skip.size} ride${st.skip.size === 1 ? "" : "s"} skipped across all parks.</span><button type="button" id="shareBtn">Share with Ming</button>` : `<span>Tap Skip on any ride you two don't care about.</span>`;
  const wv = x => typeof x.w === "number" ? x.w : x.status === "OPERATING" ? -1 : 1e4;
  const shut = x => x.status !== "OPERATING";
  if (sort === "near") it.sort((a,b) => shut(a) - shut(b) || (a.wm ?? 1e4) - (b.wm ?? 1e4));
@@ -391,8 +435,9 @@ function renderList(){
   const label = {OPERATING: x.t === "s" ? "Show" : "Open", CLOSED:"Closed", DOWN:"Down", REFURBISHMENT:"Refurb"}[x.status] || "Closed";
   const wt = typeof x.w === "number" ? `${x.w}<small>min</small>` : esc(label);
   const tag = x.wm != null ? `${x.wm} min walk` : x.t === "m" ? "Character meet" : x.t === "s" ? "Show" : "";
-  return `<li class="row${shut(x) ? " closed" : ""}"><div class="w ${cls(x.w)}">${wt}</div><div><div class="nm">${esc(x.n)}${x.deal ? '<span class="chip">Short today</span>' : ""}${x.sr ? '<span class="sr">Single rider</span>' : ""}</div><div class="ld">${x.avg != null ? "Usually " + x.avg + " min" : ""}${x.status === "DOWN" ? (x.avg != null ? " · " : "") + "Temporarily down" : ""}</div></div><div class="tag">${esc(tag)}</div></li>`; }).join("")
-  : `<li class="row"><div></div><div>Nothing to show with this filter.</div></li>`;
+  const sk = isSkip(x);
+  return `<li class="row${shut(x) ? " closed" : ""}${sk ? " skipped" : ""}"><div class="w ${cls(x.w)}">${wt}</div><div><div class="nm">${esc(x.n)}${x.deal ? '<span class="chip">Short today</span>' : ""}${x.sr ? '<span class="sr">Single rider</span>' : ""}</div><div class="ld">${x.avg != null ? "Usually " + x.avg + " min" : ""}${x.status === "DOWN" ? (x.avg != null ? " · " : "") + "Temporarily down" : ""}</div></div><div class="tag"><span>${esc(tag)}</span><button type="button" class="skip" data-skip="${esc(x.n)}">${sk ? "Unskip" : "Skip"}</button></div></li>`; }).join("")
+  : `<li class="row"><div></div><div>${st.ours && nSkip ? "Everything here is skipped. Tap “Our rides” to see them." : "Nothing to show with this filter."}</div></li>`;
 }
 function renderHours(){
  const p = PARKS.find(x => x.key === st.tab), box = $("#hours"), all = st.hours[p.key];
@@ -424,6 +469,14 @@ $("#spot").addEventListener("change", e => { st.mode = e.target.value; store.set
 $("#refresh").addEventListener("click", refresh);
 $("#tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; st.tab = b.dataset.p; st.tabAuto = false; renderTabs(); renderList(); renderHours(); });
 [["sNear","near"],["sWait","wait"],["sName","name"]].forEach(([id,v]) => $("#"+id).addEventListener("click", () => { st.sort = v; store.set("wdw-sort", v); renderList(); }));
+$("#fOurs").addEventListener("click", () => { st.ours = !st.ours; store.set("wdw-ours", st.ours); renderList(); });
+$("#list").addEventListener("click", e => {
+ const b = e.target.closest("[data-skip]"); if (!b) return;
+ const name = b.dataset.skip, k = norm(name), was = st.skip.has(k);
+ was ? st.skip.delete(k) : st.skip.add(k); saveSkip(); render();
+ toast(was ? `${name} is back on your list.` : `Skipped ${name}.`, () => { was ? st.skip.add(k) : st.skip.delete(k); saveSkip(); render(); });
+});
+$("#share").addEventListener("click", e => { if (e.target.closest("#shareBtn")) shareList(); });
 $("#fRides").addEventListener("click", () => { st.rides = !st.rides; store.set("wdw-rides", st.rides); renderList(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - st.fetchedAt > 60000) refresh(); });
 const ro = new ResizeObserver(drawFig); ro.observe($("#figbox"));
