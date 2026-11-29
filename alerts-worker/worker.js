@@ -5,7 +5,9 @@ const API = "https://api.themeparks.wiki/v1";
 const MAX_ALERTS = 40, MAX_SUBS = 10;
 const QT = {mk: 6, ep: 5, hs: 7, ak: 8}, QT_NAMES = {mk: "Magic Kingdom", ep: "EPCOT", hs: "Hollywood Studios", ak: "Animal Kingdom"};
 const NY = "America/New_York";
-const nyDate = (t = Date.now()) => new Date(t).toLocaleDateString("en-CA", {timeZone: NY});
+const nthSun = (y, m, n) => { const f = new Date(Date.UTC(y, m, 1)).getUTCDay(); return 1 + (7 - f) % 7 + 7 * (n - 1); };
+const nyShift = t => { const y = new Date(t).getUTCFullYear(), dst = t >= Date.UTC(y, 2, nthSun(y, 2, 2), 7) && t < Date.UTC(y, 10, nthSun(y, 10, 1), 6); return new Date(t + (dst ? -4 : -5) * 3600e3); };
+const nyDate = (t = Date.now()) => nyShift(t).toISOString().slice(0, 10);
 const te = new TextEncoder();
 const enc = s => te.encode(s);
 const concat = (...parts) => { const a = parts.map(p => p instanceof Uint8Array ? p : new Uint8Array(p)); const out = new Uint8Array(a.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of a) { out.set(p, o); o += p.length; } return out; };
@@ -114,7 +116,7 @@ return fc;
 }
 const fmtHM = t => { const [h, m] = t.split(":").map(Number), hh = h % 12 || 12; return hh + (m ? ":" + String(m).padStart(2, "0") : "") + (h < 12 || h === 24 ? " AM" : " PM"); };
 async function quietDay(env){
-const now = Date.now(), hour = +new Date(now).toLocaleString("en-US", {timeZone: NY, hour: "numeric", hour12: false});
+const now = Date.now(), hour = nyShift(now).getUTCHours();
 if (hour !== 19) return;
 const today = nyDate(now);
 if ((await kvGet(env, "qdSent", "")) === today) return;

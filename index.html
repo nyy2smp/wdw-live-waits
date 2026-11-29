@@ -216,7 +216,7 @@ const PROXY = "";
 const REFRESH_MS = 5 * 60 * 1000;
 // Address of the alert checker on Cloudflare (alerts-worker/worker.js). Leave "" to hide alerts.
 const ALERTS_API = "https://wdw-alerts.nyy2smp.workers.dev";
-const APP_VERSION = "2026-11-28T22:00"; // date-time; bump on every change so open copies reload themselves
+const APP_VERSION = "2026-11-28T22:40"; // date-time; bump on every change so open copies reload themselves
 
 const PARKS = [
  {key:"hs",name:"Hollywood Studios",match:/hollywood/i,lat:28.3575,lon:-81.5583,r:.75,id:"288747d1-8b4f-4a64-867e-ea7c9b27bad8"},
@@ -581,7 +581,7 @@ const SHORT = {mk:"MK", ep:"EPCOT", hs:"Studios", ak:"AK"};
 const lvlCls = p => p == null ? "na" : p < 25 ? "vq" : p < 50 ? "q" : p < 75 ? "b" : "vb";
 const hm = t => { const [h, m] = t.split(":").map(Number); return (h % 12 || 12) + (m ? ":" + String(m).padStart(2,"0") : "") + (h < 12 || h === 24 ? " AM" : " PM"); };
 const span = t => t ? t.split("-").map(hm).join("–") : "";
-const dayName = (d, i) => i === 0 ? "Today" : i === 1 ? "Tomorrow" : new Date(d + "T12:00:00").toLocaleDateString("en-US", {weekday:"short", month:"short", day:"numeric"});
+const dayName = d => d === parkDate() ? "Today" : d === parkDate(1) ? "Tomorrow" : new Date(d + "T12:00:00").toLocaleDateString("en-US", {weekday:"short", month:"short", day:"numeric"});
 async function loadForecast(){
  if (!ALERTS_API) return;
  try { st.fc = await api("/api/forecast"); } catch(e) { return; }
@@ -602,12 +602,12 @@ function renderForecast(){
    const name = PARKS.find(p => p.key === b.k).name, tone = b.d.pct < 30 ? "" : b.d.pct < 50 ? " meh" : " bad";
    const head = b.d.pct < 30 ? `Go to ${name} tomorrow` : b.d.pct < 50 ? `Tomorrow's best bet: ${name}` : `Busy everywhere tomorrow. Least bad: ${name}`;
    pick.className = "fcpick" + tone;
-   pick.innerHTML = `<small>Crowd forecast for tomorrow, ${esc(dayName(tom, 2))}</small><b>${esc(head)}</b><p>${esc(b.d.level || "")} · ${b.d.pct}%${hrs && hrs.time ? " · Open " + esc(span(hrs.time)) : ""}${party ? ` · Closes early for a ticketed party (${esc(span(party.time))})` : ""}</p><p class="note" style="margin-top:6px">Then: ${opts.slice(1).map(x => esc(PARKS.find(p => p.key === x.k).name) + " " + x.d.pct + "%").join(" · ")}</p>`;
+   pick.innerHTML = `<small>Crowd forecast for tomorrow, ${esc(new Date(tom + "T12:00:00").toLocaleDateString("en-US", {weekday:"short", month:"short", day:"numeric"}))}</small><b>${esc(head)}</b><p>${esc(b.d.level || "")} · ${b.d.pct}%${hrs && hrs.time ? " · Open " + esc(span(hrs.time)) : ""}${party ? ` · Closes early for a ticketed party (${esc(span(party.time))})` : ""}</p><p class="note" style="margin-top:6px">Then: ${opts.slice(1).map(x => esc(PARKS.find(p => p.key === x.k).name) + " " + x.d.pct + "%").join(" · ")}</p>`;
  } else pick.innerHTML = `<small>Crowd forecast for tomorrow</small><b>No forecast yet</b>`;
  // 7-day grid
  $("#fct").innerHTML = `<thead><tr><th>Day</th>${order.map(k => `<th>${SHORT[k]}</th>`).join("")}</tr></thead><tbody>${dates.map((d, i) => {
    const cells = order.map(k => get(k, d)), min = Math.min(...cells.filter(c => c && c.pct != null).map(c => c.pct));
-   return `<tr><td class="d">${esc(dayName(d, i))}</td>${cells.map(c => { if (!c || c.pct == null) return `<td class="na">–</td>`;
+   return `<tr><td class="d">${esc(dayName(d))}</td>${cells.map(c => { if (!c || c.pct == null) return `<td class="na">–</td>`;
      const party = c.periods.some(p => /ticketed/i.test(p.label));
      return `<td class="${lvlCls(c.pct)}${c.pct === min ? " best" : ""}" title="${esc(c.level || "")}">${c.pct}%${party ? "<small>party night</small>" : ""}</td>`; }).join("")}</tr>`; }).join("")}</tbody>`;
 }
