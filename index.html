@@ -77,6 +77,9 @@ h2{font:400 clamp(24px,3.4vw,32px)/1.1 Limelight,serif;margin:0}
 .chip,.sr{display:inline-block;font-size:12px;font-weight:700;border-radius:99px;padding:0 8px;margin-left:6px;white-space:nowrap}
 .chip{background:var(--gold);color:#17110f}.sr{border:1px solid var(--line);font-weight:600}
 .closed{opacity:.55}
+.tr{font-weight:700;white-space:nowrap}.tr.up{color:var(--hi)}.tr.down{color:var(--ok)}.tr.flat{color:var(--mute);font-weight:600}
+.chip.reo{background:var(--ok);color:#fff}
+.dc .tr{font-size:13px}
 .tag{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
 .skip{min-height:36px;font-size:14px;padding:0 12px;background:transparent;color:var(--mute);border:1px solid var(--line);border-radius:99px}
 .skip:hover{color:var(--ink);border-color:var(--ink)}
@@ -160,7 +163,7 @@ const API = "https://api.themeparks.wiki/v1";
 // If your browser blocks the API directly, put a relay URL here (see README), e.g. "https://my-relay.workers.dev/?url="
 const PROXY = "";
 const REFRESH_MS = 5 * 60 * 1000;
-const APP_VERSION = "2026-11-28.9"; // bump on every change so open copies reload themselves
+const APP_VERSION = "2026-11-28T21:05"; // date-time; bump on every change so open copies reload themselves
 
 const PARKS = [
  {key:"hs",name:"Hollywood Studios",match:/hollywood/i,lat:28.3575,lon:-81.5583,r:.75,id:"288747d1-8b4f-4a64-867e-ea7c9b27bad8"},
@@ -194,6 +197,36 @@ const get = async u => { const r = await fetch(PROXY ? PROXY + encodeURIComponen
 const DEFAULT_SKIP = ["Swiss Family Treehouse"];
 const st = { skip: new Set(store.get("wdw-skip", null) ?? DEFAULT_SKIP.map(norm)), ours: store.get("wdw-ours", true), hours:{}, sched:{}, data:{}, coords: store.get("wdw-coords", {}), me:null, locMsg:"", mode: store.get("wdw-mode","gps"),
  tab:null, sort: store.get("wdw-sort", null), rides: store.get("wdw-rides", true), fetchedAt:0, loading:false, failed:false };
+
+// ---------- trends & reopenings (remembered on this phone) ----------
+const HOUR = 36e5;
+st.hist = store.get("wdw-hist", {});
+function track(items){
+ const now = Date.now();
+ items.forEach(x => {
+   const h = st.hist[x.id] || (st.hist[x.id] = {w:[]});
+   const recent = h.seen && now - h.seen < HOUR;         // only trust changes we watched happen
+   if (h.st === "DOWN" && x.status === "OPERATING" && recent) h.reo = now;
+   if (x.status === "DOWN" && h.st !== "DOWN") h.down = now;
+   if (x.status !== "DOWN") h.down = null;
+   h.st = x.status; h.seen = now;
+   if (typeof x.w === "number") { const last = h.w[h.w.length-1]; if (!last || now - last[0] > 2*60e3) h.w.push([now, x.w]); }
+   h.w = h.w.filter(p => now - p[0] < 2*HOUR);
+ });
+ for (const id in st.hist) if (now - st.hist[id].seen > 24*HOUR) delete st.hist[id];
+ store.set("wdw-hist", st.hist);
+}
+// Change in wait over the last ~15–60 minutes
+function trend(x){
+ const h = st.hist[x.id]; if (!h || typeof x.w !== "number") return null;
+ const now = Date.now(), old = h.w.find(p => now - p[0] <= HOUR && now - p[0] >= 15*60e3);
+ if (!old) return null;
+ const d = x.w - old[1], mins = Math.round((now - old[0])/60e3);
+ return Math.abs(d) >= 10 ? {dir: d > 0 ? "up" : "down", d, mins} : {dir:"flat", d, mins};
+}
+const trendHtml = t => !t ? "" : t.dir === "flat" ? `<span class="tr flat">→ Steady</span>` : `<span class="tr ${t.dir}">${t.dir === "up" ? "↑ Up" : "↓ Down"} ${Math.abs(t.d)} in ${t.mins} min</span>`;
+const reopenedAgo = x => { const h = st.hist[x.id]; return h && h.reo && x.status === "OPERATING" && Date.now() - h.reo < 30*60e3 ? Math.max(1, Math.round((Date.now() - h.reo)/60e3)) : null; };
+const downSince = x => { const h = st.hist[x.id]; return h && h.down && x.status === "DOWN" ? h.down : null; };
 
 // ---------- skipped rides ("not for us") ----------
 const isSkip = x => st.skip.has(norm(x.n));
@@ -267,6 +300,7 @@ async function loadPark(p){
      sr: q.SINGLE_RIDER != null && x.status === "OPERATING", up: x.lastUpdated ? Date.parse(x.lastUpdated) : 0 };
  });
  st.data[p.key] = {items, at:Date.now()};
+ track(items);
 }
 async function loadSchedule(p){
  const d = await get(`${API}/entity/${p.id}/schedule`);
@@ -326,7 +360,7 @@ function itemsFor(p, here){
  return d.items.map(x => { const avg = avgFor(x.n), c = cm[x.id];
    const wm = me && c ? walkMin(km(me.lat, me.lon, c[0], c[1])) : null;
    const deal = typeof x.w === "number" && avg != null && x.t !== "s" && x.w <= avg*.6 && avg - x.w >= 15;
-   return {...x, avg, wm, deal, park:p}; });
+   return {...x, avg, wm, deal, park:p, tr: trend(x), reo: reopenedAgo(x)}; });
 }
 function deals(){
  const c = curPark();
@@ -362,17 +396,23 @@ function renderDeals(){
    + off.map(p => ` ${p.name} is hosting ${partyNow(p).name} until ${fmtTime(partyNow(p).to)}, which needs a separate ticket, so its waits are hidden.`).join("");
  const best = d[0];
  if (!st.fetchedAt) { $("#deals").innerHTML = ""; return; }
+ const reo = PARKS.filter(p => (!c || p.key === c.key) && !hidden(p, c)).flatMap(p => itemsFor(p, c && p.key === c.key).filter(x => x.reo && x.t === "r" && !isSkip(x) && !x.deal))
+   .sort((a,b) => a.reo - b.reo);
+ const reoHtml = reo.map(x => `<div class="dc"><div class="p">${esc(x.park.name)}${x.wm != null ? " · " + x.wm + " min walk" : ""}</div><b>${esc(x.n)}<span class="chip reo">Just reopened</span></b>
+  <div class="ft" style="margin-top:0">Back up ${x.reo} min ago · ${typeof x.w === "number" ? x.w + " min wait now" : "no wait posted yet"}${x.avg != null ? " (usually " + x.avg + ")" : ""}. Lines are often short right after a ride reopens.</div></div>`).join("");
  if (!best) {
-   $("#pick").innerHTML = `<small>Go now</small><b>No unusually short lines ${c ? "in " + esc(c.name) : "anywhere"} right now</b><div class="nums"><span>Checking again every 5 minutes</span></div>`;
-   $("#deals").innerHTML = `<div class="dc"><b>Every wait is close to normal.</b><div class="ft">This updates on its own every 5 minutes.</div></div>`;
+   $("#pick").innerHTML = reo.length
+     ? `<small>Go now: just reopened${c ? "" : " · " + esc(reo[0].park.name)}</small><b>${esc(reo[0].n)}</b><div class="nums">${typeof reo[0].w === "number" ? `<span><strong>${reo[0].w}</strong> min wait</span>` : ""}<span>back up ${reo[0].reo} min ago</span>${reo[0].wm != null ? `<span><strong>${reo[0].wm}</strong> min walk</span>` : ""}</div>`
+     : `<small>Go now</small><b>No unusually short lines ${c ? "in " + esc(c.name) : "anywhere"} right now</b><div class="nums"><span>Checking again every 5 minutes</span></div>`;
+   $("#deals").innerHTML = reoHtml || `<div class="dc"><b>Every wait is close to normal.</b><div class="ft">This updates on its own every 5 minutes.</div></div>`;
    return;
  }
  $("#pick").innerHTML = `<small>Go now: unusually short wait${c ? "" : " · " + esc(best.park.name)}</small><b>${esc(best.n)}</b><div class="nums"><span><strong>${best.w}</strong> min wait</span><span>usually ${best.avg}</span>${best.wm != null ? `<span><strong>${best.wm}</strong> min walk</span>` : ""}</div>`;
  const mx = Math.max(...d.map(x => x.avg));
- $("#deals").innerHTML = d.map(x => `<div class="dc"><div class="p">${esc(x.park.name)}${x.wm != null ? " · " + x.wm + " min walk" : ""}</div><b>${esc(x.n)}</b>
+ $("#deals").innerHTML = d.map(x => `<div class="dc"><div class="p">${esc(x.park.name)}${x.wm != null ? " · " + x.wm + " min walk" : ""}</div><b>${esc(x.n)}${x.reo ? '<span class="chip reo">Just reopened</span>' : ""}</b>
   <div class="bar"><span>Now</span><i class="now" style="width:${x.w/mx*100}%"></i><span>${x.w} min</span></div>
   <div class="bar"><span>Usually</span><i style="width:${x.avg/mx*100}%"></i><span>${x.avg} min</span></div>
-  <div class="ft">${x.avg - x.w} min shorter than normal</div></div>`).join("");
+  <div class="ft">${x.avg - x.w} min shorter than normal${x.tr ? " · " + trendHtml(x.tr) : ""}</div></div>`).join("") + reoHtml;
 }
 function drawFig(){
  const c = curPark(), band = $("#walkband");
@@ -436,7 +476,7 @@ function renderList(){
   const wt = typeof x.w === "number" ? `${x.w}<small>min</small>` : esc(label);
   const tag = x.wm != null ? `${x.wm} min walk` : x.t === "m" ? "Character meet" : x.t === "s" ? "Show" : "";
   const sk = isSkip(x);
-  return `<li class="row${shut(x) ? " closed" : ""}${sk ? " skipped" : ""}"><div class="w ${cls(x.w)}">${wt}</div><div><div class="nm">${esc(x.n)}${x.deal ? '<span class="chip">Short today</span>' : ""}${x.sr ? '<span class="sr">Single rider</span>' : ""}</div><div class="ld">${x.avg != null ? "Usually " + x.avg + " min" : ""}${x.status === "DOWN" ? (x.avg != null ? " · " : "") + "Temporarily down" : ""}</div></div><div class="tag"><span>${esc(tag)}</span><button type="button" class="skip" data-skip="${esc(x.n)}">${sk ? "Unskip" : "Skip"}</button></div></li>`; }).join("")
+  return `<li class="row${shut(x) ? " closed" : ""}${sk ? " skipped" : ""}"><div class="w ${cls(x.w)}">${wt}</div><div><div class="nm">${esc(x.n)}${x.reo ? '<span class="chip reo">Just reopened</span>' : ""}${x.deal ? '<span class="chip">Short today</span>' : ""}${x.sr ? '<span class="sr">Single rider</span>' : ""}</div><div class="ld">${[x.tr && trendHtml(x.tr), x.reo && `Back up ${x.reo} min ago`, x.avg != null && "Usually " + x.avg + " min", x.status === "DOWN" && (downSince(x) ? "Down since " + esc(fmtTime(downSince(x))) : "Temporarily down")].filter(Boolean).join(" · ")}</div></div><div class="tag"><span>${esc(tag)}</span><button type="button" class="skip" data-skip="${esc(x.n)}">${sk ? "Unskip" : "Skip"}</button></div></li>`; }).join("")
   : `<li class="row"><div></div><div>${st.ours && nSkip ? "Everything here is skipped. Tap “Our rides” to see them." : "Nothing to show with this filter."}</div></li>`;
 }
 function renderHours(){
