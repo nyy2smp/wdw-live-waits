@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8">
+<html lang="en" data-park="none"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>WDW Live Waits</title>
-<meta name="theme-color" content="#b5121b">
+<meta name="theme-color" content="#2b2a33">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="WDW Waits">
@@ -251,7 +251,7 @@ function deals(){
 }
 const THEME = {hs:"#b5121b", mk:"#2456a6", ep:"#5b2a86", ak:"#2f6b3a", none:"#2b2a33"};
 function applyTheme(c){
- const k = c ? c.key : (st.mode === "gps" && !st.me ? "hs" : "none");
+ const k = c ? c.key : "none";
  if (document.documentElement.dataset.park !== k) {
   document.documentElement.dataset.park = k;
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = THEME[k];
