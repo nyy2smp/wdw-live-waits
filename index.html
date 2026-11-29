@@ -142,6 +142,7 @@ const API = "https://api.themeparks.wiki/v1";
 // If your browser blocks the API directly, put a relay URL here (see README), e.g. "https://my-relay.workers.dev/?url="
 const PROXY = "";
 const REFRESH_MS = 5 * 60 * 1000;
+const APP_VERSION = "2026-11-28.6"; // bump on every change so open copies reload themselves
 
 const PARKS = [
  {key:"hs",name:"Hollywood Studios",match:/hollywood/i,lat:28.3575,lon:-81.5583,r:.75,id:"288747d1-8b4f-4a64-867e-ea7c9b27bad8"},
@@ -235,9 +236,18 @@ function partyNow(p){
 }
 const hidden = (p, c) => !!partyNow(p) && !(c && c.key === p.key);
 const fmtTime = t => new Date(t).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
+// GitHub Pages lets browsers keep the page for 10 minutes; check for a newer copy and reload into it
+async function checkUpdate(){
+ try {
+   const t = await fetch(location.pathname + "?check=" + Date.now(), {cache:"no-store"}).then(r => r.text());
+   const v = (t.match(/APP_VERSION = "([^"]+)"/) || [])[1];
+   if (v && v !== APP_VERSION) location.replace(location.pathname + "?v=" + encodeURIComponent(v));
+ } catch(e) {}
+}
 let idsReady = null;
 async function refresh(){
  if (st.loading) return;
+ checkUpdate();
  st.loading = true; $("#refresh").disabled = true; $("#refresh").innerHTML = '<span class="spin">↻</span> Updating';
  idsReady = idsReady || resolveIds();
  await idsReady;
