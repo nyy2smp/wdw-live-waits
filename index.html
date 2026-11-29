@@ -77,6 +77,12 @@ h2{font:400 clamp(24px,3.4vw,32px)/1.1 Limelight,serif;margin:0}
 .chip,.sr{display:inline-block;font-size:12px;font-weight:700;border-radius:99px;padding:0 8px;margin-left:6px;white-space:nowrap}
 .chip{background:var(--gold);color:#17110f}.sr{border:1px solid var(--line);font-weight:600}
 .closed{opacity:.55}
+.hours{border:1px solid var(--line);border-left:6px solid var(--red);border-radius:12px;padding:12px 16px;margin:0 0 12px;background:var(--card)}
+.hours .st{font-weight:800;font-size:17px;margin:0 0 4px}
+.hours .st.open{color:var(--ok)}.hours .st.shut{color:var(--hi)}
+.hours dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 14px;margin:0;font-size:15px}
+.hours dt{color:var(--mute)}.hours dd{margin:0;font-weight:600}
+.hours dd small{font-weight:400;color:var(--mute)}
 .err{background:var(--card);border:2px solid var(--hi);border-radius:12px;padding:14px 16px;margin:0 0 12px}
 .foot{color:var(--mute);font-size:14px;border-top:1px solid var(--line);padding-bottom:calc(32px + env(safe-area-inset-bottom))}
 .foot a{color:inherit}
@@ -121,6 +127,7 @@ h2{font:400 clamp(24px,3.4vw,32px)/1.1 Limelight,serif;margin:0}
 <h2>All the waits</h2>
 <div id="errbox"></div>
 <div class="tabs" id="tabs" role="group" aria-label="Park"></div>
+<div class="hours" id="hours"></div>
 <div class="ctrl" role="group" aria-label="Sort and filter">
 <button id="sNear" type="button" aria-pressed="false">Nearest first</button>
 <button id="sWait" type="button" aria-pressed="false">Shortest wait</button>
@@ -142,7 +149,7 @@ const API = "https://api.themeparks.wiki/v1";
 // If your browser blocks the API directly, put a relay URL here (see README), e.g. "https://my-relay.workers.dev/?url="
 const PROXY = "";
 const REFRESH_MS = 5 * 60 * 1000;
-const APP_VERSION = "2026-11-28.7"; // bump on every change so open copies reload themselves
+const APP_VERSION = "2026-11-28.8"; // bump on every change so open copies reload themselves
 
 const PARKS = [
  {key:"hs",name:"Hollywood Studios",match:/hollywood/i,lat:28.3575,lon:-81.5583,r:.75,id:"288747d1-8b4f-4a64-867e-ea7c9b27bad8"},
@@ -173,7 +180,7 @@ const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSO
 const get = async u => { const r = await fetch(PROXY ? PROXY + encodeURIComponent(u) : u, {cache:"no-store"}); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); };
 
 // ---------- state ----------
-const st = { sched:{}, data:{}, coords: store.get("wdw-coords", {}), me:null, locMsg:"", mode: store.get("wdw-mode","gps"),
+const st = { hours:{}, sched:{}, data:{}, coords: store.get("wdw-coords", {}), me:null, locMsg:"", mode: store.get("wdw-mode","gps"),
  tab:null, sort: store.get("wdw-sort", null), rides: store.get("wdw-rides", true), fetchedAt:0, loading:false, failed:false };
 
 // ---------- location ----------
@@ -224,6 +231,8 @@ async function loadPark(p){
 }
 async function loadSchedule(p){
  const d = await get(`${API}/entity/${p.id}/schedule`);
+ st.hours[p.key] = (d.schedule || []).map(e => ({date:e.date, type:e.type, desc:e.description || "", from:Date.parse(e.openingTime), to:Date.parse(e.closingTime)}))
+   .filter(e => e.from && e.to).sort((a,b) => a.from - b.from);
  st.sched[p.key] = (d.schedule || []).filter(e => e.type === "TICKETED_EVENT" && !/early entry|extended evening/i.test(e.description || ""))
    .map(e => ({from: Date.parse(e.openingTime), to: Date.parse(e.closingTime)}));
 }
@@ -231,11 +240,23 @@ async function loadSchedule(p){
 function partyNow(p){
  const now = Date.now(), ev = (st.sched[p.key] || []).find(e => e.from <= now && now < e.to);
  if (!ev) return null;
- const named = (st.data[p.key]?.items || []).map(x => (x.n.match(/ at ((?:Disney |Mickey's |Mickey’s )?(?:(?! at )[^,])*?(?:Nights?|Party|After Hours))$/i) || [])[1]).find(Boolean);
- return {name: named || "a special ticketed party", to: ev.to};
+ const n = partyName(p);
+ return {name: n === "Special ticketed event" ? "a special ticketed party" : n, to: ev.to};
 }
 const hidden = (p, c) => !!partyNow(p) && !(c && c.key === p.key);
-const fmtTime = t => new Date(t).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
+const TZ = "America/New_York";
+const fmtTime = t => new Date(t).toLocaleTimeString("en-US", {hour:"numeric", minute:"2-digit", timeZone:TZ}).replace(":00 ", " ");
+const parkDate = (offset = 0) => new Date(Date.now() + offset*864e5).toLocaleDateString("en-CA", {timeZone:TZ});
+function partyName(p){
+ return (st.data[p.key]?.items || []).map(x => (x.n.match(/ at ((?:Disney |Mickey's |Mickey’s )?(?:(?! at )[^,])*?(?:Nights?|Party|After Hours))$/i) || [])[1]).find(Boolean) || "Special ticketed event";
+}
+function hoursLabel(p, e){
+ if (e.type === "OPERATING") return ["Park hours", ""];
+ if (/early entry/i.test(e.desc)) return ["Early Entry", "Disney resort guests"];
+ if (/extended evening/i.test(e.desc)) return ["Extended Evening", "Deluxe resort guests"];
+ if (e.type === "TICKETED_EVENT") return [partyName(p), "separate ticket"];
+ return [e.desc || "Extra hours", ""];
+}
 // GitHub Pages lets browsers keep the page for 10 minutes; check for a newer copy and reload into it
 async function checkUpdate(){
  try {
@@ -373,16 +394,35 @@ function renderList(){
   return `<li class="row${shut(x) ? " closed" : ""}"><div class="w ${cls(x.w)}">${wt}</div><div><div class="nm">${esc(x.n)}${x.deal ? '<span class="chip">Short today</span>' : ""}${x.sr ? '<span class="sr">Single rider</span>' : ""}</div><div class="ld">${x.avg != null ? "Usually " + x.avg + " min" : ""}${x.status === "DOWN" ? (x.avg != null ? " · " : "") + "Temporarily down" : ""}</div></div><div class="tag">${esc(tag)}</div></li>`; }).join("")
   : `<li class="row"><div></div><div>Nothing to show with this filter.</div></li>`;
 }
+function renderHours(){
+ const p = PARKS.find(x => x.key === st.tab), box = $("#hours"), all = st.hours[p.key];
+ if (!all) { box.hidden = true; return; }
+ box.hidden = false;
+ const now = Date.now(), today = parkDate(), tom = parkDate(1);
+ const todays = all.filter(e => e.date === today || (e.from <= now && now < e.to));
+ const op = todays.find(e => e.type === "OPERATING"), c = curPark(), pt = partyNow(p);
+ let status, cls2 = "shut";
+ if (pt && hidden(p, c)) status = `Closed to day guests · ${pt.name} until ${fmtTime(pt.to)}`;
+ else if (pt) { status = `${pt.name} is on until ${fmtTime(pt.to)}`; cls2 = "open"; }
+ else if (op && now < op.from) status = `Opens at ${fmtTime(op.from)}`;
+ else if (op && now < op.to) { const m = Math.round((op.to - now)/60000); status = m <= 60 ? `Open now · closes in ${m} min` : `Open now · closes at ${fmtTime(op.to)}`; cls2 = "open"; }
+ else status = op ? "Closed for the day" : "No hours posted for today";
+ const row = e => { const [l, note] = hoursLabel(p, e); return `<dt>${esc(l)}</dt><dd>${esc(fmtTime(e.from))} – ${esc(fmtTime(e.to))}${note ? ` <small>(${esc(note)})</small>` : ""}</dd>`; };
+ let html = `<p class="st ${cls2}">${esc(status)}</p><dl>${todays.map(row).join("")}</dl>`;
+ const tOp = all.find(e => e.date === tom && e.type === "OPERATING");
+ if ((!op || now >= op.to) && tOp) html += `<p class="note" style="margin-top:8px">Tomorrow: ${esc(fmtTime(tOp.from))} – ${esc(fmtTime(tOp.to))}</p>`;
+ box.innerHTML = html;
+}
 function renderErr(){
  $("#errbox").innerHTML = st.failed ? `<div class="err"><b>Couldn't load live waits.</b> Check your signal and tap Refresh. If this never works, your browser may be blocking the data source; the README explains the 5-minute relay fix.</div>` : "";
 }
-function render(){ renderHead(); renderDeals(); renderTabs(); renderList(); renderErr(); drawFig(); }
+function render(){ renderHead(); renderDeals(); renderTabs(); renderList(); renderHours(); renderErr(); drawFig(); }
 
 // ---------- events ----------
 $("#spot").value = st.mode;
 $("#spot").addEventListener("change", e => { st.mode = e.target.value; store.set("wdw-mode", st.mode); st.tab = null; if (st.mode === "gps") startGps(); render(); });
 $("#refresh").addEventListener("click", refresh);
-$("#tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; st.tab = b.dataset.p; st.tabAuto = false; renderTabs(); renderList(); });
+$("#tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; st.tab = b.dataset.p; st.tabAuto = false; renderTabs(); renderList(); renderHours(); });
 [["sNear","near"],["sWait","wait"],["sName","name"]].forEach(([id,v]) => $("#"+id).addEventListener("click", () => { st.sort = v; store.set("wdw-sort", v); renderList(); }));
 $("#fRides").addEventListener("click", () => { st.rides = !st.rides; store.set("wdw-rides", st.rides); renderList(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - st.fetchedAt > 60000) refresh(); });
