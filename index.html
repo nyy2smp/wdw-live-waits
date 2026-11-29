@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>WDW Live Waits</title>
+<meta name="theme-color" content="#b5121b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="WDW Waits">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Limelight&family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a quick park companion you glance at while walking
+   IDEA: the Sunset Boulevard theater marquee: bulbs, red field, big numbers
+   PICTURE: the "Go now" card plus a walk-vs-wait board for the park you're in
+   COLOUR and TYPE: marquee red, white, bulb gold; Limelight titles, Archivo text
+   LAYOUT: marquee (where you are, freshness, best pick), gold deals band, board, full list */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#141011);--ink:light-dark(#17110f,#f4eeea);--mute:light-dark(#6b605c,#a89d98);--line:light-dark(#ece4e0,#2c2426);--red:#b5121b;--gold:#ffc72c;--card:light-dark(#faf6f4,#1d1718);--ok:light-dark(#137a3a,#5fd08a);--mid:light-dark(#9a6a00,#f2c04c);--hi:light-dark(#b5121b,#ff7a7f)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(22px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.marq{background:var(--red);color:#fff;position:relative;padding-top:max(clamp(22px,4vw,56px),calc(env(safe-area-inset-top) + 18px))}
+.marq::before,.marq::after{content:"";position:absolute;left:0;right:0;height:10px;background:radial-gradient(circle,var(--gold) 3px,transparent 3.6px) 0 50%/22px 10px repeat-x}
+.marq::before{top:max(6px,env(safe-area-inset-top))}.marq::after{bottom:6px}
+h1{font:400 clamp(32px,6vw,52px)/1.05 Limelight,serif;margin:0 0 8px;text-wrap:balance}
+.sub{margin:0;opacity:.95;max-width:62ch}
+.top{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px;align-items:end}
+.bar1{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px}
+.pill{background:rgba(0,0,0,.25);border-radius:99px;padding:6px 12px;font-size:14px;white-space:nowrap}
+.pill.warn{background:var(--gold);color:#17110f;font-weight:700}
+button,select{font:inherit;font-size:16px;min-height:44px;border-radius:10px;border:2px solid transparent;padding:0 14px;cursor:pointer}
+.btn{background:#fff;color:var(--red);font-weight:800}
+.btn[disabled]{opacity:.7;cursor:progress}
+select{background:#fff;color:#17110f;max-width:100%}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.pick{background:#fff;color:#17110f;border-radius:14px;padding:16px 18px;box-shadow:0 6px 0 rgba(0,0,0,.25)}
+.pick small{display:block;color:#6b605c;font-size:13px}
+.pick b{display:block;font-size:21px;line-height:1.2;margin:2px 0 6px}
+.nums{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:15px;align-items:baseline}.nums span{white-space:nowrap}
+.nums strong{font:400 30px/1 Limelight,serif;color:var(--red)}
+.deals{background:var(--gold);color:#17110f}
+h2{font:400 clamp(24px,3.4vw,32px)/1.1 Limelight,serif;margin:0}
+.deals .note{color:#4a3d1a;margin:4px 0 14px}
+.dg{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.dc{background:#fff;border-radius:12px;padding:14px 16px;box-shadow:0 4px 0 rgba(0,0,0,.15)}
+.dc .p{font-size:13px;color:#6b605c}.dc b{display:block;font-size:18px;line-height:1.25;margin:2px 0 10px}
+.bar{display:grid;grid-template-columns:62px minmax(0,1fr) 58px;gap:8px;align-items:center;font-size:13px;margin:4px 0}
+.bar i{display:block;height:12px;border-radius:6px;background:#d9d2cc}.bar i.now{background:#1f9d55}
+.bar span:last-child{text-align:right;white-space:nowrap;font-weight:600}
+.dc .ft{font-size:13px;color:#6b605c;margin-top:8px}
+.note{color:var(--mute);font-size:14px;margin:6px 0 0}
+.fig{position:relative;min-height:340px;background:var(--card);border-radius:16px;border:1px solid var(--line);margin-top:12px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.tabs{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin:12px 0 10px}
+.tabs button{flex:none;background:var(--card);color:var(--ink);border-color:var(--line)}
+.tabs button[aria-pressed=true]{background:var(--red);color:#fff;border-color:var(--red)}
+.tabs em{font-style:normal;font-size:13px;opacity:.8;margin-left:6px}
+.ctrl{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.ctrl button{background:transparent;color:var(--ink);border-color:var(--line)}
+.ctrl button[aria-pressed=true]{border-color:var(--ink);font-weight:600}
+.list{display:grid;gap:8px;list-style:none;margin:0;padding:0}
+.row{display:grid;grid-template-columns:76px minmax(0,1fr) auto;gap:14px;align-items:center;padding:12px 14px;border:1px solid var(--line);border-radius:12px}
+.w{font:400 28px/1 Limelight,serif;text-align:right;white-space:nowrap}
+.w small{font:600 12px Archivo,sans-serif;display:block;color:var(--mute)}
+.w.ok{color:var(--ok)}.w.mid{color:var(--mid)}.w.hi{color:var(--hi)}.w.na{color:var(--mute);font-size:17px}
+.nm{font-weight:600;line-height:1.3}.ld{color:var(--mute);font-size:14px}
+.tag{font-size:13px;color:var(--mute);white-space:nowrap;text-align:right}
+.chip,.sr{display:inline-block;font-size:12px;font-weight:700;border-radius:99px;padding:0 8px;margin-left:6px;white-space:nowrap}
+.chip{background:var(--gold);color:#17110f}.sr{border:1px solid var(--line);font-weight:600}
+.closed{opacity:.55}
+.err{background:var(--card);border:2px solid var(--hi);border-radius:12px;padding:14px 16px;margin:0 0 12px}
+.foot{color:var(--mute);font-size:14px;border-top:1px solid var(--line);padding-bottom:calc(32px + env(safe-area-inset-bottom))}
+.foot a{color:inherit}
+[hidden]{display:none!important}
+@media(max-width:700px){.top{grid-template-columns:minmax(0,1fr)}.row{grid-template-columns:62px minmax(0,1fr)}.tag{grid-column:2;text-align:left}}
+@media(prefers-reduced-motion:no-preference){.spin{animation:sp 1s linear infinite;display:inline-block}@keyframes sp{to{transform:rotate(360deg)}}}
+</style></head><body>
+<header class="marq band"><div class="wrap top">
+<div>
+<h1>Short lines, a short walk away</h1>
+<p class="sub" id="sub">Finding you…</p>
+<div class="bar1">
+<span class="pill" id="age">Loading live waits…</span>
+<button class="btn" id="refresh" type="button">↻ Refresh</button>
+</div>
+<div class="bar1"><label for="spot">Location:</label>
+<select id="spot">
+<option value="gps">Use my live location</option>
+<option value="hs">I'm in Hollywood Studios</option>
+<option value="mk">I'm in Magic Kingdom</option>
+<option value="ep">I'm in EPCOT</option>
+<option value="ak">I'm in Animal Kingdom</option>
+<option value="none">I'm not in a park</option>
+</select></div>
+</div>
+<div class="pick" id="pick" aria-live="polite"><small>Go now</small><b>Loading…</b></div>
+</div></header>
+
+<section class="deals band"><div class="wrap">
+<h2>Unusually short right now</h2>
+<p class="note" id="dnote"></p>
+<div class="dg" id="deals"></div>
+</div></section>
+
+<section class="band" id="walkband" hidden><div class="wrap">
+<h2>Walk vs. wait</h2>
+<p class="note" id="walknote">Bottom-left is the sweet spot: close by and a short line.</p>
+<div class="fig" id="figbox"><svg id="fig" role="img" aria-label="Rides by walking minutes and wait minutes"></svg></div>
+</div></section>
+
+<section class="band" style="padding-top:8px"><div class="wrap">
+<h2>All the waits</h2>
+<div id="errbox"></div>
+<div class="tabs" id="tabs" role="group" aria-label="Park"></div>
+<div class="ctrl" role="group" aria-label="Sort and filter">
+<button id="sNear" type="button" aria-pressed="false">Nearest first</button>
+<button id="sWait" type="button" aria-pressed="false">Shortest wait</button>
+<button id="sName" type="button" aria-pressed="false">A–Z</button>
+<button id="fRides" type="button" aria-pressed="true">Rides only</button>
+</div>
+<ul class="list" id="list"></ul>
+</div></section>
+
+<footer class="band foot"><div class="wrap">
+<p style="margin:0 0 6px">Live waits from <a href="https://themeparks.wiki/">ThemeParks.wiki</a>, refreshed every 5 minutes while this page is open. "Usually" is each ride's all-time average from <a href="https://queue-times.com/">Queue-Times</a>; a ride is flagged when it's at 60% or less of that and at least 15 minutes shorter. Walking times are estimates at an easy stroll.</p>
+<p style="margin:0">Not affiliated with Disney. Waits are posted standby times and can change fast.</p>
+</div></footer>
+
+<script>
+{
+// ---------- settings ----------
+const API = "https://api.themeparks.wiki/v1";
+// If your browser blocks the API directly, put a relay URL here (see README), e.g. "https://my-relay.workers.dev/?url="
+const PROXY = "";
+const REFRESH_MS = 5 * 60 * 1000;
+
+const PARKS = [
+ {key:"hs",name:"Hollywood Studios",match:/hollywood/i,lat:28.3575,lon:-81.5583,r:.75,id:"288747d1-8b4f-4a64-867e-ea7c9b27bad8"},
+ {key:"mk",name:"Magic Kingdom",match:/magic kingdom/i,lat:28.4177,lon:-81.5812,r:.8,id:"75ea578a-adc8-4116-a54d-dccb60765ef9"},
+ {key:"ep",name:"EPCOT",match:/epcot/i,lat:28.3747,lon:-81.5494,r:1.1,id:"47f90d2c-e191-4239-a466-5892ef59a88b"},
+ {key:"ak",name:"Animal Kingdom",match:/animal kingdom/i,lat:28.3553,lon:-81.5901,r:1.1,id:"1c84a229-8862-4648-9c71-378ddd2c7693"}];
+
+// All-time average standby waits (Queue-Times, Nov 2026)
+const AVG_RAW = {
+ "Slinky Dog Dash":70,"Star Wars: Rise of the Resistance":69,"The Twilight Zone Tower of Terror":46,"Mickey & Minnie's Runaway Railway":42,"Rock 'n' Roller Coaster Starring The Muppets":42,"Toy Story Mania!":42,"Millennium Falcon: Smugglers Run":40,"Alien Swirling Saucers":23,"Star Tours – The Adventures Continue":15,
+ "Seven Dwarfs Mine Train":67,"TRON Lightcycle / Run":60,"Peter Pan's Flight":51,"Space Mountain":42,"Big Thunder Mountain Railroad":36,"Jingle Cruise":35,"Jungle Cruise":35,"Haunted Mansion":33,"Tiana's Bayou Adventure":32,"The Many Adventures of Winnie the Pooh":27,"Buzz Lightyear's Space Ranger Spin":26,"Enchanted Tales with Belle":26,"Pirates of the Caribbean":26,"Astro Orbiter":22,"it's a small world":17,"Tomorrowland Speedway":17,"The Magic Carpets of Aladdin":16,"The Barnstormer":15,"Under the Sea - Journey of The Little Mermaid":15,"Dumbo the Flying Elephant":14,"Mad Tea Party":10,"Tomorrowland Transit Authority PeopleMover":10,"Prince Charming Regal Carrousel":9,
+ "Meet Ariel at Her Grotto":32,"Meet Cinderella and Princess Tiana at Princess Fairytale Hall":31,"Meet Mickey at Town Square Theater":30,"Meet Disney Stars at Red Carpet Dreams":36,"Meet Olaf at Celebrity Spotlight":18,
+ "Guardians of the Galaxy: Cosmic Rewind":63,"Remy's Ratatouille Adventure":57,"Test Track":56,"Frozen Ever After":52,"Mission: SPACE":19,"Soarin'":17,"Spaceship Earth":14,"Journey Into Imagination With Figment":12,"Living with the Land":11,"The Seas with Nemo & Friends":11,"Gran Fiesta Tour Starring The Three Caballeros":10,
+ "Avatar Flight of Passage":80,"Na'vi River Journey":45,"Kilimanjaro Safaris":38,"Meet Favorite Disney Pals at Adventurers Outpost":34,"Kali River Rapids":30,"Expedition Everest":25,"Zootopia: Better Zoogether!":12};
+
+// ---------- helpers ----------
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const norm = s => String(s).toLowerCase().normalize("NFKD").replace(/[™®]/g,"").replace(/[^a-z0-9]/g,"");
+const AVG = Object.entries(AVG_RAW).map(([k,v]) => [norm(k), v]);
+const avgFor = name => { const n = norm(name); let hit = AVG.find(([k]) => k === n);
+ if (!hit) hit = AVG.filter(([k]) => k.length >= 8 && (n.includes(k) || k.includes(n))).sort((a,b) => b[0].length - a[0].length)[0];
+ return hit ? hit[1] : null; };
+const km = (a,b,c,d) => { const r = Math.PI/180, x = (d-b)*r*Math.cos((a+c)/2*r), y = (c-a)*r; return 6371*Math.hypot(x,y); };
+const walkMin = k => Math.max(1, Math.round(k*1000*1.35/75));
+const cls = w => typeof w !== "number" ? "na" : w <= 15 ? "ok" : w <= 35 ? "mid" : "hi";
+const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} } };
+const get = async u => { const r = await fetch(PROXY ? PROXY + encodeURIComponent(u) : u, {cache:"no-store"}); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); };
+
+// ---------- state ----------
+const st = { data:{}, coords: store.get("wdw-coords", {}), me:null, locMsg:"", mode: store.get("wdw-mode","gps"),
+ tab:null, sort: store.get("wdw-sort", null), rides: store.get("wdw-rides", true), fetchedAt:0, loading:false, failed:false };
+
+// ---------- location ----------
+let watchId = null;
+function startGps(){
+ if (!("geolocation" in navigator)) { st.locMsg = "This browser can't share location. Pick your park below."; render(); return; }
+ if (watchId != null) return;
+ st.locMsg = "Finding you…";
+ watchId = navigator.geolocation.watchPosition(p => {
+   st.me = {lat:p.coords.latitude, lon:p.coords.longitude, acc:p.coords.accuracy}; st.locMsg = ""; render();
+ }, e => {
+   st.locMsg = e.code === 1 ? "Location is turned off for this page. Allow it in your browser settings, or pick your park below." : "Couldn't get your location yet. Pick your park below if it keeps happening.";
+   render();
+ }, {enableHighAccuracy:true, maximumAge:20000, timeout:30000});
+}
+function curPark(){
+ if (st.mode === "none") return null;
+ if (st.mode !== "gps") return PARKS.find(p => p.key === st.mode);
+ if (!st.me) return null;
+ return PARKS.find(p => km(st.me.lat, st.me.lon, p.lat, p.lon) <= p.r) || null;
+}
+
+// ---------- data ----------
+async function resolveIds(){
+ try {
+   const d = await get(API + "/destinations");
+   const dest = (d.destinations || []).find(x => /walt disney world/i.test(x.name));
+   (dest?.parks || []).forEach(pk => { const p = PARKS.find(q => q.match.test(pk.name)); if (p) p.id = pk.id; });
+ } catch(e) { /* keep built-in ids */ }
+}
+async function loadCoords(p){
+ const c = st.coords[p.key];
+ if (c && Date.now() - c.t < 7*864e5) return;
+ const d = await get(`${API}/entity/${p.id}/children`);
+ const map = {};
+ (d.children || []).forEach(ch => { const l = ch.location; if (l && l.latitude) map[ch.id] = [+l.latitude, +l.longitude]; });
+ st.coords[p.key] = {t:Date.now(), map}; store.set("wdw-coords", st.coords);
+}
+async function loadPark(p){
+ const d = await get(`${API}/entity/${p.id}/live`);
+ const items = (d.liveData || []).filter(x => x.entityType === "ATTRACTION" || x.entityType === "SHOW").map(x => {
+   const q = x.queue || {}, w = q.STANDBY?.waitTime;
+   const type = x.entityType === "SHOW" ? "s" : /^meet\b|character|greet/i.test(x.name) ? "m" : "r";
+   return { id:x.id, n:x.name, t:type, status:x.status, w: typeof w === "number" && x.status === "OPERATING" ? w : null,
+     sr: q.SINGLE_RIDER != null && x.status === "OPERATING", up: x.lastUpdated ? Date.parse(x.lastUpdated) : 0 };
+ });
+ st.data[p.key] = {items, at:Date.now()};
+}
+let idsReady = null;
+async function refresh(){
+ if (st.loading) return;
+ st.loading = true; $("#refresh").disabled = true; $("#refresh").innerHTML = '<span class="spin">↻</span> Updating';
+ idsReady = idsReady || resolveIds();
+ await idsReady;
+ const res = await Promise.allSettled(PARKS.map(async p => { await loadPark(p); try { await loadCoords(p); } catch(e) {} }));
+ st.failed = res.every(r => r.status === "rejected");
+ if (!st.failed) st.fetchedAt = Date.now();
+ st.loading = false; $("#refresh").disabled = false; $("#refresh").textContent = "↻ Refresh";
+ render();
+}
+
+// ---------- view ----------
+function itemsFor(p, here){
+ const d = st.data[p.key]; if (!d) return [];
+ const cm = st.coords[p.key]?.map || {};
+ const me = here && st.mode === "gps" && st.me ? st.me : null;
+ return d.items.map(x => { const avg = avgFor(x.n), c = cm[x.id];
+   const wm = me && c ? walkMin(km(me.lat, me.lon, c[0], c[1])) : null;
+   const deal = typeof x.w === "number" && avg != null && x.t !== "s" && x.w <= avg*.6 && avg - x.w >= 15;
+   return {...x, avg, wm, deal, park:p}; });
+}
+function deals(){
+ const c = curPark();
+ return PARKS.filter(p => !c || p.key === c.key).flatMap(p => itemsFor(p, c && p.key === c.key).filter(x => x.deal))
+   .sort((a,b) => (b.avg - b.w) - (a.avg - a.w));
+}
+function renderHead(){
+ const c = curPark();
+ let s;
+ if (st.mode === "gps" && !st.me) s = st.locMsg || "Finding you…";
+ else if (c) s = `You're in ${c.name}${st.mode === "gps" ? "" : " (picked by hand)"}. Showing its unusually short lines up top.`;
+ else s = "You're not inside a park, so the unusually short lines cover all four parks.";
+ if (st.mode === "gps" && st.me && st.locMsg) s += " " + st.locMsg;
+ $("#sub").textContent = s;
+ const a = $("#age");
+ if (st.failed) { a.textContent = "Couldn't reach live data"; a.className = "pill warn"; }
+ else if (!st.fetchedAt) { a.textContent = "Loading live waits…"; a.className = "pill"; }
+ else { const m = Math.floor((Date.now() - st.fetchedAt)/60000); a.textContent = m < 1 ? "Live · updated just now" : `Live · updated ${m} min ago`; a.className = m >= 15 ? "pill warn" : "pill"; }
+}
+function renderDeals(){
+ const c = curPark(), d = deals();
+ $("#dnote").textContent = c ? `Only ${c.name}, since that's where you are.` : "All four parks, since you're not inside one.";
+ const best = d[0];
+ if (!st.fetchedAt) { $("#deals").innerHTML = ""; return; }
+ if (!best) {
+   $("#pick").innerHTML = `<small>Go now</small><b>No unusually short lines ${c ? "in " + esc(c.name) : "anywhere"} right now</b><div class="nums"><span>Checking again every 5 minutes</span></div>`;
+   $("#deals").innerHTML = `<div class="dc"><b>Every wait is close to normal.</b><div class="ft">This updates on its own every 5 minutes.</div></div>`;
+   return;
+ }
+ $("#pick").innerHTML = `<small>Go now: unusually short wait${c ? "" : " · " + esc(best.park.name)}</small><b>${esc(best.n)}</b><div class="nums"><span><strong>${best.w}</strong> min wait</span><span>usually ${best.avg}</span>${best.wm != null ? `<span><strong>${best.wm}</strong> min walk</span>` : ""}</div>`;
+ const mx = Math.max(...d.map(x => x.avg));
+ $("#deals").innerHTML = d.map(x => `<div class="dc"><div class="p">${esc(x.park.name)}${x.wm != null ? " · " + x.wm + " min walk" : ""}</div><b>${esc(x.n)}</b>
+  <div class="bar"><span>Now</span><i class="now" style="width:${x.w/mx*100}%"></i><span>${x.w} min</span></div>
+  <div class="bar"><span>Usually</span><i style="width:${x.avg/mx*100}%"></i><span>${x.avg} min</span></div>
+  <div class="ft">${x.avg - x.w} min shorter than normal</div></div>`).join("");
+}
+function drawFig(){
+ const c = curPark(), band = $("#walkband");
+ const d = c ? itemsFor(c, true).filter(x => typeof x.w === "number" && x.wm != null && x.t !== "s") : [];
+ band.hidden = d.length < 2; if (band.hidden) return;
+ const s = $("#fig"), W = s.clientWidth, H = s.clientHeight, narrow = W < 520;
+ if (!W) return;
+ const m = {l:narrow?34:46, r:16, t:18, b:narrow?34:42};
+ const xm = Math.max(12, Math.ceil(Math.max(...d.map(x => x.wm))/2)*2 + 1), ym = Math.max(60, Math.ceil(Math.max(...d.map(x => x.w))/20)*20);
+ const X = v => m.l + v/xm*(W-m.l-m.r), Y = v => H - m.b - v/ym*(H-m.t-m.b);
+ let g = `<rect x="${m.l}" y="${Y(20)}" width="${X(Math.min(6,xm)) - m.l}" height="${Y(0) - Y(20)}" fill="#ffc72c" opacity=".28" rx="6"/><text x="${m.l+6}" y="${Y(20)+16}" font-size="12" fill="currentColor" opacity=".7">sweet spot</text>`;
+ for (let v = 0; v <= ym; v += 20) g += `<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="currentColor" opacity=".12"/><text x="${m.l-6}" y="${Y(v)+4}" font-size="12" text-anchor="end" fill="currentColor" opacity=".6">${v}</text>`;
+ const step = xm > 16 ? 4 : 2;
+ for (let v = 0; v <= xm; v += step) g += `<text x="${X(v)}" y="${H-m.b+18}" font-size="12" text-anchor="middle" fill="currentColor" opacity=".6">${v}</text>`;
+ g += `<text x="${(W+m.l)/2}" y="${H-4}" font-size="12" text-anchor="middle" fill="currentColor" opacity=".75">minutes to walk</text><text transform="translate(12 ${H/2}) rotate(-90)" font-size="12" text-anchor="middle" fill="currentColor" opacity=".75">${narrow ? "wait" : "minutes in line"}</text>`;
+ const col = {ok:"#1f9d55", mid:"#e0a300", hi:"#b5121b"}, placed = [];
+ d.sort((a,b) => a.w - b.w).forEach(x => {
+  const cx = X(x.wm), cy = Y(x.w);
+  g += `<circle cx="${cx}" cy="${cy}" r="${narrow?6:8}" fill="${col[cls(x.w)]}" stroke="#fff" stroke-width="2"><title>${esc(x.n)}: ${x.w} min wait, ${x.wm} min walk</title></circle>`;
+  if (x.t !== "r") return;
+  let lab = x.n.replace(/[™®]/g,"").split(/\s[–-]\s/)[0].replace(/^Star Wars: /,"").replace(/^The Twilight Zone /,"").replace(/ Starring.*$/,"");
+  if (narrow && lab.length > 18) lab = lab.slice(0,17).trim() + "…";
+  const right = cx < W*.62, tx = right ? cx+12 : cx-12; let ty = cy+4;
+  while (placed.some(p => Math.abs(p.y-ty) < 15 && Math.abs(p.x-tx) < 150)) ty -= 15;
+  placed.push({x:tx, y:ty});
+  g += `<text x="${tx}" y="${ty}" font-size="${narrow?11:13}" text-anchor="${right?"start":"end"}" fill="currentColor">${esc(lab)}</text>`;
+ });
+ s.innerHTML = g;
+}
+function renderTabs(){
+ const c = curPark();
+ if (!st.tab || st.tabAuto) { st.tab = c ? c.key : (st.tab || "hs"); st.tabAuto = true; }
+ $("#tabs").innerHTML = PARKS.map(p => { const here = c && c.key === p.key;
+  const dist = st.mode === "gps" && st.me && !here ? (km(st.me.lat, st.me.lon, p.lat, p.lon)*0.621).toFixed(1) + " mi" : "";
+  return `<button type="button" data-p="${p.key}" aria-pressed="${p.key === st.tab}">${esc(p.name)}<em>${here ? "you're here" : dist}</em></button>`; }).join("");
+}
+function renderList(){
+ const p = PARKS.find(x => x.key === st.tab), c = curPark(), here = c && c.key === p.key;
+ let it = itemsFor(p, here);
+ const hasWalk = it.some(x => x.wm != null);
+ $("#sNear").hidden = !hasWalk;
+ let sort = st.sort || (hasWalk ? "near" : "wait"); if (sort === "near" && !hasWalk) sort = "wait";
+ ["sNear","sWait","sName"].forEach(id => $("#"+id).setAttribute("aria-pressed", ({sNear:"near",sWait:"wait",sName:"name"})[id] === sort));
+ $("#fRides").setAttribute("aria-pressed", st.rides);
+ if (st.rides) it = it.filter(x => x.t === "r");
+ const wv = x => typeof x.w === "number" ? x.w : x.status === "OPERATING" ? -1 : 1e4;
+ const shut = x => x.status !== "OPERATING";
+ if (sort === "near") it.sort((a,b) => shut(a) - shut(b) || (a.wm ?? 1e4) - (b.wm ?? 1e4));
+ else if (sort === "wait") it.sort((a,b) => wv(a) - wv(b));
+ else it.sort((a,b) => shut(a) - shut(b) || a.n.localeCompare(b.n));
+ if (!st.data[p.key]) { $("#list").innerHTML = `<li class="row"><div></div><div>${st.failed ? "No live data yet." : "Loading…"}</div></li>`; return; }
+ $("#list").innerHTML = it.length ? it.map(x => {
+  const label = {OPERATING: x.t === "s" ? "Show" : "Open", CLOSED:"Closed", DOWN:"Down", REFURBISHMENT:"Refurb"}[x.status] || "Closed";
+  const wt = typeof x.w === "number" ? `${x.w}<small>min</small>` : esc(label);
+  const tag = x.wm != null ? `${x.wm} min walk` : x.t === "m" ? "Character meet" : x.t === "s" ? "Show" : "";
+  return `<li class="row${shut(x) ? " closed" : ""}"><div class="w ${cls(x.w)}">${wt}</div><div><div class="nm">${esc(x.n)}${x.deal ? '<span class="chip">Short today</span>' : ""}${x.sr ? '<span class="sr">Single rider</span>' : ""}</div><div class="ld">${x.avg != null ? "Usually " + x.avg + " min" : ""}${x.status === "DOWN" ? (x.avg != null ? " · " : "") + "Temporarily down" : ""}</div></div><div class="tag">${esc(tag)}</div></li>`; }).join("")
+  : `<li class="row"><div></div><div>Nothing to show with this filter.</div></li>`;
+}
+function renderErr(){
+ $("#errbox").innerHTML = st.failed ? `<div class="err"><b>Couldn't load live waits.</b> Check your signal and tap Refresh. If this never works, your browser may be blocking the data source; the README explains the 5-minute relay fix.</div>` : "";
+}
+function render(){ renderHead(); renderDeals(); renderTabs(); renderList(); renderErr(); drawFig(); }
+
+// ---------- events ----------
+$("#spot").value = st.mode;
+$("#spot").addEventListener("change", e => { st.mode = e.target.value; store.set("wdw-mode", st.mode); st.tab = null; if (st.mode === "gps") startGps(); render(); });
+$("#refresh").addEventListener("click", refresh);
+$("#tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; st.tab = b.dataset.p; st.tabAuto = false; renderTabs(); renderList(); });
+[["sNear","near"],["sWait","wait"],["sName","name"]].forEach(([id,v]) => $("#"+id).addEventListener("click", () => { st.sort = v; store.set("wdw-sort", v); renderList(); }));
+$("#fRides").addEventListener("click", () => { st.rides = !st.rides; store.set("wdw-rides", st.rides); renderList(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - st.fetchedAt > 60000) refresh(); });
+const ro = new ResizeObserver(drawFig); ro.observe($("#figbox"));
+const pollTimer = setInterval(() => { if (!document.hidden) refresh(); }, REFRESH_MS);
+const ageTimer = setInterval(renderHead, 30000);
+
+if (st.mode === "gps") startGps();
+render();
+refresh();
+}
+</script>
+</body></html>
