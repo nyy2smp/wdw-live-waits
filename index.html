@@ -172,7 +172,7 @@ const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSO
 const get = async u => { const r = await fetch(PROXY ? PROXY + encodeURIComponent(u) : u, {cache:"no-store"}); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); };
 
 // ---------- state ----------
-const st = { data:{}, coords: store.get("wdw-coords", {}), me:null, locMsg:"", mode: store.get("wdw-mode","gps"),
+const st = { sched:{}, data:{}, coords: store.get("wdw-coords", {}), me:null, locMsg:"", mode: store.get("wdw-mode","gps"),
  tab:null, sort: store.get("wdw-sort", null), rides: store.get("wdw-rides", true), fetchedAt:0, loading:false, failed:false };
 
 // ---------- location ----------
@@ -221,13 +221,27 @@ async function loadPark(p){
  });
  st.data[p.key] = {items, at:Date.now()};
 }
+async function loadSchedule(p){
+ const d = await get(`${API}/entity/${p.id}/schedule`);
+ st.sched[p.key] = (d.schedule || []).filter(e => e.type === "TICKETED_EVENT" && !/early entry|extended evening/i.test(e.description || ""))
+   .map(e => ({from: Date.parse(e.openingTime), to: Date.parse(e.closingTime)}));
+}
+// A special ticketed party (Jollywood Nights, Very Merry Christmas Party…) running right now, or null
+function partyNow(p){
+ const now = Date.now(), ev = (st.sched[p.key] || []).find(e => e.from <= now && now < e.to);
+ if (!ev) return null;
+ const named = (st.data[p.key]?.items || []).map(x => (x.n.match(/ at ((?:Disney |Mickey's |Mickey’s )?(?:(?! at )[^,])*?(?:Nights?|Party|After Hours))$/i) || [])[1]).find(Boolean);
+ return {name: named || "a special ticketed party", to: ev.to};
+}
+const hidden = (p, c) => !!partyNow(p) && !(c && c.key === p.key);
+const fmtTime = t => new Date(t).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
 let idsReady = null;
 async function refresh(){
  if (st.loading) return;
  st.loading = true; $("#refresh").disabled = true; $("#refresh").innerHTML = '<span class="spin">↻</span> Updating';
  idsReady = idsReady || resolveIds();
  await idsReady;
- const res = await Promise.allSettled(PARKS.map(async p => { await loadPark(p); try { await loadCoords(p); } catch(e) {} }));
+ const res = await Promise.allSettled(PARKS.map(async p => { await loadPark(p); try { await loadCoords(p); } catch(e) {} try { await loadSchedule(p); } catch(e) {} }));
  st.failed = res.every(r => r.status === "rejected");
  if (!st.failed) st.fetchedAt = Date.now();
  st.loading = false; $("#refresh").disabled = false; $("#refresh").textContent = "↻ Refresh";
@@ -246,7 +260,7 @@ function itemsFor(p, here){
 }
 function deals(){
  const c = curPark();
- return PARKS.filter(p => !c || p.key === c.key).flatMap(p => itemsFor(p, c && p.key === c.key).filter(x => x.deal))
+ return PARKS.filter(p => (!c || p.key === c.key) && !hidden(p, c)).flatMap(p => itemsFor(p, c && p.key === c.key).filter(x => x.deal))
    .sort((a,b) => (b.avg - b.w) - (a.avg - a.w));
 }
 const THEME = {hs:"#b5121b", mk:"#2456a6", ep:"#5b2a86", ak:"#2f6b3a", none:"#2b2a33"};
@@ -273,7 +287,9 @@ function renderHead(){
 }
 function renderDeals(){
  const c = curPark(), d = deals();
- $("#dnote").textContent = c ? `Only ${c.name}, since that's where you are.` : "All four parks, since you're not inside one.";
+ const off = PARKS.filter(p => hidden(p, c));
+ $("#dnote").textContent = (c ? `Only ${c.name}, since that's where you are.` : off.length ? `All parks except ${off.map(p => p.name).join(" and ")}, since you're not inside one.` : "All four parks, since you're not inside one.")
+   + off.map(p => ` ${p.name} is hosting ${partyNow(p).name} until ${fmtTime(partyNow(p).to)}, which needs a separate ticket, so its waits are hidden.`).join("");
  const best = d[0];
  if (!st.fetchedAt) { $("#deals").innerHTML = ""; return; }
  if (!best) {
@@ -321,7 +337,7 @@ function renderTabs(){
  if (!st.tab || st.tabAuto) { st.tab = c ? c.key : (st.tab || "hs"); st.tabAuto = true; }
  $("#tabs").innerHTML = PARKS.map(p => { const here = c && c.key === p.key;
   const dist = st.mode === "gps" && st.me && !here ? (km(st.me.lat, st.me.lon, p.lat, p.lon)*0.621).toFixed(1) + " mi" : "";
-  return `<button type="button" data-p="${p.key}" aria-pressed="${p.key === st.tab}">${esc(p.name)}<em>${here ? "you're here" : dist}</em></button>`; }).join("");
+  return `<button type="button" data-p="${p.key}" aria-pressed="${p.key === st.tab}">${esc(p.name)}<em>${here ? "you're here" : hidden(p, c) ? "party tonight" : dist}</em></button>`; }).join("");
 }
 function renderList(){
  const p = PARKS.find(x => x.key === st.tab), c = curPark(), here = c && c.key === p.key;
@@ -337,6 +353,8 @@ function renderList(){
  if (sort === "near") it.sort((a,b) => shut(a) - shut(b) || (a.wm ?? 1e4) - (b.wm ?? 1e4));
  else if (sort === "wait") it.sort((a,b) => wv(a) - wv(b));
  else it.sort((a,b) => shut(a) - shut(b) || a.n.localeCompare(b.n));
+ if (hidden(p, c)) { const pt = partyNow(p);
+   $("#list").innerHTML = `<li class="row"><div class="w na">Party</div><div><div class="nm">${esc(p.name)} is hosting ${esc(pt.name)} until ${esc(fmtTime(pt.to))}</div><div class="ld">It needs a separate ticket, so these waits are hidden while you're outside the park. They'll show up again when you're inside or once the party ends.</div></div></li>`; return; }
  if (!st.data[p.key]) { $("#list").innerHTML = `<li class="row"><div></div><div>${st.failed ? "No live data yet." : "Loading…"}</div></li>`; return; }
  $("#list").innerHTML = it.length ? it.map(x => {
   const label = {OPERATING: x.t === "s" ? "Show" : "Open", CLOSED:"Closed", DOWN:"Down", REFURBISHMENT:"Refurb"}[x.status] || "Closed";
