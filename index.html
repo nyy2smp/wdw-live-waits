@@ -142,7 +142,7 @@ const API = "https://api.themeparks.wiki/v1";
 // If your browser blocks the API directly, put a relay URL here (see README), e.g. "https://my-relay.workers.dev/?url="
 const PROXY = "";
 const REFRESH_MS = 5 * 60 * 1000;
-const APP_VERSION = "2026-11-28.6"; // bump on every change so open copies reload themselves
+const APP_VERSION = "2026-11-28.7"; // bump on every change so open copies reload themselves
 
 const PARKS = [
  {key:"hs",name:"Hollywood Studios",match:/hollywood/i,lat:28.3575,lon:-81.5583,r:.75,id:"288747d1-8b4f-4a64-867e-ea7c9b27bad8"},
@@ -241,7 +241,7 @@ async function checkUpdate(){
  try {
    const t = await fetch(location.pathname + "?check=" + Date.now(), {cache:"no-store"}).then(r => r.text());
    const v = (t.match(/APP_VERSION = "([^"]+)"/) || [])[1];
-   if (v && v !== APP_VERSION) location.replace(location.pathname + "?v=" + encodeURIComponent(v));
+   if (v && v > APP_VERSION) location.replace(location.pathname + "?v=" + encodeURIComponent(v));
  } catch(e) {}
 }
 let idsReady = null;
