@@ -1,6 +1,6 @@
 {
-  "name": "WDW Live Waits",
-  "short_name": "WDW Waits",
+  "name": "WDW Wait Times",
+  "short_name": "WDW Wait Times",
   "description": "Live Walt Disney World wait times near you, with unusually short lines flagged.",
   "start_url": "./",
   "scope": "./",
