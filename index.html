@@ -277,7 +277,7 @@ function renderHead(){
  let s;
  if (st.mode === "gps" && !st.me) s = st.locMsg || "Finding you…";
  else if (c) s = `You're in ${c.name}${st.mode === "gps" ? "" : " (picked by hand)"}. Showing its unusually short lines up top.`;
- else s = "You're not inside a park, so the unusually short lines cover all four parks.";
+ else s = PARKS.some(p => hidden(p, null)) ? "You're not inside a park, so the unusually short lines cover every park you can get into right now." : "You're not inside a park, so the unusually short lines cover all four parks.";
  if (st.mode === "gps" && st.me && st.locMsg) s += " " + st.locMsg;
  $("#sub").textContent = s;
  const a = $("#age");
