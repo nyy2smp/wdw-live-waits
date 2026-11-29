@@ -89,7 +89,7 @@ await kvPut(env, "log", [...fires.map(f => ({t: Date.now(), title: f.title, body
 return {checked: alerts.length, fired: fires.length};
 }
 function parseCal(html){
-return html.split(/class=["']box is-fullheight calendar-day["']/).slice(1).map(c => {
+return html.split(/class=["']box is-fullheight calendar-day(?: is-today)?["']/).slice(1).map(c => {
 const d = c.match(/calendar\/(\d{4})\/(\d{2})\/(\d{2})/); if (!d) return null;
 const pct = c.match(/calendar-day-percent["']>(\d+)/), lvl = c.match(/calendar-day-level["']>\s*([^<]+?)\s*</);
 const periods = [...c.matchAll(/calendar-day-period["']>([\s\S]*?)<\/div>/g)].map(p => ({label: (p[1].match(/aria-label=["']([^"']+)/) || [])[1] || "Park hours", time: (p[1].match(/(\d\d:\d\d-\d\d:\d\d)/) || [])[1] || ""}));
@@ -98,7 +98,7 @@ return {date: d[1] + "-" + d[2] + "-" + d[3], pct: pct ? +pct[1] : null, level: 
 }
 async function forecast(env, force){
 const cached = await kvGet(env, "fc", null);
-if (!force && cached && Date.now() - cached.t < 3 * 3600e3 && cached.today === nyDate()) return cached;
+if (!force && cached && cached.v === 2 && Date.now() - cached.t < 3 * 3600e3 && cached.today === nyDate()) return cached;
 const today = nyDate(), end = nyDate(Date.now() + 6 * 864e5);
 const months = [...new Set([today.slice(0, 7), end.slice(0, 7)])], parks = {};
 let ok = 0;
@@ -110,7 +110,7 @@ try { const r = await fetch("https://queue-times.com/parks/" + QT[k] + "/calenda
 }
 for (const k in parks) parks[k] = parks[k].filter((x, i, arr) => arr.findIndex(y => y.date === x.date) === i).sort((a, b) => a.date < b.date ? -1 : 1);
 if (!ok && cached) return cached;
-const fc = {t: Date.now(), today, parks, source: "https://queue-times.com/"};
+const fc = {v: 2, t: Date.now(), today, parks, source: "https://queue-times.com/"};
 await kvPut(env, "fc", fc);
 return fc;
 }
