@@ -18,6 +18,12 @@
    COLOUR and TYPE: marquee red, white, bulb gold; Limelight titles, Archivo text
    LAYOUT: marquee (where you are, freshness, best pick), gold deals band, board, full list */
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#141011);--ink:light-dark(#17110f,#f4eeea);--mute:light-dark(#6b605c,#a89d98);--line:light-dark(#ece4e0,#2c2426);--red:#b5121b;--gold:#ffc72c;--card:light-dark(#faf6f4,#1d1718);--ok:light-dark(#137a3a,#5fd08a);--mid:light-dark(#9a6a00,#f2c04c);--hi:light-dark(#b5121b,#ff7a7f)}
+/* park themes: field colour + accent from each park's own icon */
+:root[data-park=mk]{--red:#2456a6;--gold:#ffb3d1}
+:root[data-park=ep]{--red:#5b2a86;--gold:#3fd0c9}
+:root[data-park=ak]{--red:#2f6b3a;--gold:#f0a83c}
+:root[data-park=none]{--red:#2b2a33;--gold:#ffc72c}
+.marq,.deals,.btn,.tabs button{transition:background-color .4s,color .4s}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
 .band{padding:clamp(22px,4vw,56px) max(5vw,16px)}
@@ -43,7 +49,7 @@ select{background:#fff;color:#17110f;max-width:100%}
 .nums strong{font:400 30px/1 Limelight,serif;color:var(--red)}
 .deals{background:var(--gold);color:#17110f}
 h2{font:400 clamp(24px,3.4vw,32px)/1.1 Limelight,serif;margin:0}
-.deals .note{color:#4a3d1a;margin:4px 0 14px}
+.deals .note{color:rgba(23,17,15,.75);margin:4px 0 14px}
 .dg{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
 .dc{background:#fff;border-radius:12px;padding:14px 16px;box-shadow:0 4px 0 rgba(0,0,0,.15)}
 .dc .p{font-size:13px;color:#6b605c}.dc b{display:block;font-size:18px;line-height:1.25;margin:2px 0 10px}
@@ -243,8 +249,17 @@ function deals(){
  return PARKS.filter(p => !c || p.key === c.key).flatMap(p => itemsFor(p, c && p.key === c.key).filter(x => x.deal))
    .sort((a,b) => (b.avg - b.w) - (a.avg - a.w));
 }
+const THEME = {hs:"#b5121b", mk:"#2456a6", ep:"#5b2a86", ak:"#2f6b3a", none:"#2b2a33"};
+function applyTheme(c){
+ const k = c ? c.key : (st.mode === "gps" && !st.me ? "hs" : "none");
+ if (document.documentElement.dataset.park !== k) {
+  document.documentElement.dataset.park = k;
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = THEME[k];
+ }
+}
 function renderHead(){
  const c = curPark();
+ applyTheme(c);
  let s;
  if (st.mode === "gps" && !st.me) s = st.locMsg || "Finding you…";
  else if (c) s = `You're in ${c.name}${st.mode === "gps" ? "" : " (picked by hand)"}. Showing its unusually short lines up top.`;
@@ -282,7 +297,7 @@ function drawFig(){
  const m = {l:narrow?34:46, r:16, t:18, b:narrow?34:42};
  const xm = Math.max(12, Math.ceil(Math.max(...d.map(x => x.wm))/2)*2 + 1), ym = Math.max(60, Math.ceil(Math.max(...d.map(x => x.w))/20)*20);
  const X = v => m.l + v/xm*(W-m.l-m.r), Y = v => H - m.b - v/ym*(H-m.t-m.b);
- let g = `<rect x="${m.l}" y="${Y(20)}" width="${X(Math.min(6,xm)) - m.l}" height="${Y(0) - Y(20)}" fill="#ffc72c" opacity=".28" rx="6"/><text x="${m.l+6}" y="${Y(20)+16}" font-size="12" fill="currentColor" opacity=".7">sweet spot</text>`;
+ let g = `<rect x="${m.l}" y="${Y(20)}" width="${X(Math.min(6,xm)) - m.l}" height="${Y(0) - Y(20)}" fill="var(--gold)" opacity=".28" rx="6"/><text x="${m.l+6}" y="${Y(20)+16}" font-size="12" fill="currentColor" opacity=".7">sweet spot</text>`;
  for (let v = 0; v <= ym; v += 20) g += `<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="currentColor" opacity=".12"/><text x="${m.l-6}" y="${Y(v)+4}" font-size="12" text-anchor="end" fill="currentColor" opacity=".6">${v}</text>`;
  const step = xm > 16 ? 4 : 2;
  for (let v = 0; v <= xm; v += step) g += `<text x="${X(v)}" y="${H-m.b+18}" font-size="12" text-anchor="middle" fill="currentColor" opacity=".6">${v}</text>`;
